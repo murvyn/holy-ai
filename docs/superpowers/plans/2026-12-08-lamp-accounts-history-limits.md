@@ -211,6 +211,6 @@ export function createServer(cfg: Config, chat?: ..., lamp?: (req, res) => Promi
 ### Finish
 - Push `feat/lamp-accounts` (Holy AI) and `feat/lamp-identify` (Quiet Time); no merges.
 - Real sign-in waits for the user's Google web client id (`http://localhost:8787`). With it:
-  - Quiet Time: `GOOGLE_CLIENT_ID` gets the web id appended; set `QT_INTERNAL_KEY`.
+  - Quiet Time: put the web id in `LAMP_GOOGLE_CLIENT_ID` (never in `GOOGLE_CLIENT_ID`); set `QT_INTERNAL_KEY` (32+ characters).
   - Holy AI: set `QT_URL`, `QT_INTERNAL_KEY`, `GOOGLE_WEB_CLIENT_ID`.
   - Then sign in for real once.

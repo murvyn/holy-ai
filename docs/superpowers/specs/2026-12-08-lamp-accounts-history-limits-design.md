@@ -89,7 +89,7 @@ Holy AI settings: `QT_URL`, `QT_INTERNAL_KEY`, `GOOGLE_WEB_CLIENT_ID`, `TRUST_PR
 1. `AuthService`: split `signIn` into `resolveUser` (find, link or create; the existing rules) and `issue`. `signInWithProvider` behaves exactly as now.
 2. `POST /internal/identify`, guarded by `QT_INTERNAL_KEY` (constant-time compare) and skipped by the per-IP throttler (see Sign-in, step 5). It calls `TokenVerifier.verify` and then `resolveUser`, and returns `{ id, displayName, email }`.
 3. `DELETE /account`: after deleting the user, call Holy AI `DELETE /internal/users/:id`. This is best effort; a failure is logged, and the operator can repeat it.
-4. Configuration only: add the website's Google client id to `GOOGLE_CLIENT_ID`; set `QT_INTERNAL_KEY`, `HOLY_URL` and `HOLY_API_KEY`.
+4. Configuration: put the website's Google client id in its own `LAMP_GOOGLE_CLIENT_ID`, which only `/internal/identify` accepts. It must never go into the app's `GOOGLE_CLIENT_ID`, or a credential handed to the Lamp page could be exchanged at `/auth/google` for a full app session (found in the final review). Also set `QT_INTERNAL_KEY`, `HOLY_URL` and `HOLY_API_KEY`.
 
 ### The page
 - A left rail, after the Perplexity analysis: "New chat", history grouped Today / Yesterday / Previous 7 days / Older, then the usage line ("3 of 5 left today") and the Google button or the person's name with "Sign out". On phones the rail is a drawer opened from the top bar.
@@ -108,4 +108,4 @@ Holy AI settings: `QT_URL`, `QT_INTERNAL_KEY`, `GOOGLE_WEB_CLIENT_ID`, `TRUST_PR
 Exact markup within `web/DESIGN.md`, wording of error states, how often cleanup runs, and the shape of test fakes.
 
 ## Needs the user (one-time)
-Create a Google OAuth **web** client id in Quiet Time's Google Cloud project, with authorised JavaScript origin `http://localhost:8787` (later the real domain).
+Create a Google OAuth **web** client id in Quiet Time's Google Cloud project, with authorised JavaScript origin `http://localhost:8787` (later the real domain). It goes in Quiet Time's `LAMP_GOOGLE_CLIENT_ID` and Holy AI's `GOOGLE_WEB_CLIENT_ID`, not in `GOOGLE_CLIENT_ID`.
