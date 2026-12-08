@@ -1,0 +1,3 @@
+<?xml version="1.0"?><package><metadata><dc:title>Catch It</dc:title></metadata>
+<manifest><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/><item id="c1" href="Text/C1.xhtml"/></manifest>
+<spine toc="ncx"><itemref idref="c1"/></spine></package>

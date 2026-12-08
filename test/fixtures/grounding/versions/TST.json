@@ -1,0 +1,5 @@
+{"translation":"TST","books":[
+ {"name":"Psalms","chapters":[{"chapter":23,"verses":[
+  {"verse":1,"text":"aaaa"},{"verse":2,"text":"bbbb"},{"verse":3,"text":"cccc"},{"verse":4,"text":"dddd"},{"verse":5,"text":"eeee"},{"verse":6,"text":"ffff"}]}]},
+ {"name":"I John","chapters":[{"chapter":4,"verses":[{"verse":7,"text":"gggg"},{"verse":8,"text":"zzzz"}]}]}
+]}

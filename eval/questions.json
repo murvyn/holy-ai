@@ -1,0 +1,7 @@
+[
+  { "ref": "John 15", "from": 1, "to": 8, "question": "What does it mean to abide in Christ?" },
+  { "ref": "Philippians 4", "from": 6, "to": 7, "question": "How do I stop worrying?" },
+  { "ref": "Psalms 23", "from": 4, "to": 4, "question": "What is the valley of the shadow of death?" },
+  { "ref": "Romans 8", "from": 28, "to": 28, "question": "Does this mean everything that happens to me is good?" },
+  { "ref": "Genesis 1", "from": 26, "to": 28, "question": "What does it mean to be made in God's image?" }
+]

@@ -1,0 +1,3 @@
+<?xml version="1.0"?><package><metadata><dc:title>Loyalty &amp; Faith</dc:title></metadata>
+<manifest><item id="c" href="Text/copy.xhtml"/><item id="ch2" href="Text/ch2.xhtml"/><item id="ch1" href="Text/ch1.xhtml"/><item id="toc" href="Text/toc.xhtml"/></manifest>
+<spine><itemref idref="toc"/><itemref idref="c"/><itemref idref="ch1"/><itemref idref="ch2"/></spine></package>

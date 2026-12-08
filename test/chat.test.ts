@@ -1,0 +1,307 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { chat, modelComplete, NOT_COVERED, type Complete } from '../src/chat.ts';
+import type { Library, Verse } from '../src/library.ts';
+
+const found: Verse[] = [
+  { ref: 'John 15:4', text: 'Remain in Me, and I will remain in you.' },
+  { ref: 'Romans 8:28', text: 'God works all things together for good.' },
+  { ref: 'Romans 8:29', text: 'For those God foreknew, He also predestined.' },
+  { ref: 'I John 4:8', text: 'God is love.' },
+];
+const get = (ref: string) => found.find((v) => v.ref === ref.replace(/^1 /, 'I '));
+const library: Library = {
+  version: 'TST',
+  verse: get,
+  expand(ref) {
+    const m = ref.match(/^(.+):(\d+)(?:-(\d+))?$/)!;
+    const out = [];
+    for (let n = Number(m[2]); n <= Number(m[3] ?? m[2]); n++) out.push(get(`${m[1]}:${n}`));
+    return out.every(Boolean) ? (out as Verse[]) : [];
+  },
+  search: async () => [found],
+};
+
+/** A model that gives these replies in order, counting its calls. */
+function model(...replies: (object | string)[]) {
+  const m = { calls: 0, complete: (async (_s, _u, schema: any) => {
+    if (schema.properties.refs) return '{"refs":[]}';
+    const r = replies[Math.min(m.calls++, replies.length - 1)];
+    return typeof r === 'string' ? r : JSON.stringify(r);
+  }) as Complete };
+  return m;
+}
+const yes = (answer: string) => ({ covered: true, answer });
+const ask = (m: { complete: Complete }, content = 'How do I abide?') =>
+  chat([{ role: 'user', content }], { library, complete: m.complete });
+
+test('cited verses come back with the library text', async () => {
+  const r = await ask(model(yes('Stay close to him [John 15:4].')));
+  assert.equal(r.covered, true);
+  assert.deepEqual(r.verses, [found[0]]);
+});
+
+test('a verse it was not shown is retried once', async () => {
+  const m = model(yes('See [John 3:16].'), yes('Stay close [John 15:4].'));
+  const r = await ask(m);
+  assert.equal(m.calls, 2);
+  assert.equal(r.answer, 'Stay close [John 15:4].');
+});
+
+for (const [name, bad] of [
+  ['an unshown verse', yes('See [John 3:16].')],
+  ['an unshown verse outside brackets', yes('Abide [John 15:4], as John 3:16 says.')],
+  ['a bare chapter:verse', yes('Abide [John 15:4; 3:16].')],
+  ['no citation at all', yes('Just try harder.')],
+  ['not JSON', 'I am sorry, I cannot help.'],
+  ['the wrong shape', { answer: 5 }],
+] as const) {
+  test(`${name}, twice, means not covered`, async () => {
+    const r = await ask(model(bad));
+    assert.deepEqual(r, { answer: NOT_COVERED, verses: [], sources: [], covered: false, crisis: false });
+  });
+}
+
+test('a true quotation keeps its marks, whatever its punctuation', async () => {
+  const answer = 'He says, “remain in me, and I will remain in you” [John 15:4].';
+  assert.equal((await ask(model(yes(answer)))).answer, answer);
+});
+
+test('words the passages do not say are never shown as a quotation', async () => {
+  const r = await ask(model(yes('Remember, "God helps those who help themselves" [John 15:4].')));
+  assert.equal(r.answer, 'Remember, God helps those who help themselves [John 15:4].');
+});
+
+test('ranges and numbered books', async () => {
+  const r = await ask(model(yes('[Romans 8:28‑29] and [1 John 4:8].')));
+  assert.deepEqual(r.verses.map((v) => v.ref), ['Romans 8:28', 'Romans 8:29', 'I John 4:8']);
+});
+
+test('the model saying it is not covered is not retried', async () => {
+  const m = model({ covered: false, answer: '' });
+  assert.equal((await ask(m)).answer, NOT_COVERED);
+  assert.equal(m.calls, 1);
+});
+
+test('crisis: real help and chosen comfort verses; the model writes nothing', async () => {
+  const comfort = [{ ref: 'Psalms 34:18', text: 'The LORD is near to the brokenhearted.' }];
+  let asked = 0;
+  const r = await chat([{ role: 'user', content: 'I want to kill myself' }], {
+    library: { ...library, expand: (ref) => (ref === 'Psalms 34:18' ? comfort : []) },
+    complete: async () => (asked++, '{}'),
+  });
+  assert.equal(asked, 0);
+  assert.equal(r.crisis, true);
+  assert.match(r.answer, /116 123[\s\S]*988/);
+  assert.deepEqual(r.verses, comfort);
+});
+
+test('a model that is down is an error otherwise', async () => {
+  const complete: Complete = async () => { throw new Error('down'); };
+  await assert.rejects(chat([{ role: 'user', content: 'hello' }], { library, complete }));
+});
+
+test('modelComplete asks the configured model for the given shape', async () => {
+  let body: any;
+  const host = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += c));
+    req.on('end', () => {
+      body = JSON.parse(raw);
+      res.end(JSON.stringify({ choices: [{ message: { content: '{}' } }] }));
+    });
+  });
+  await new Promise<void>((r) => host.listen(0, r));
+  const modelUrl = `http://127.0.0.1:${(host.address() as AddressInfo).port}/v1`;
+  const complete = modelComplete({ apiKey: 'k', modelUrl, model: 'm', reasoning: 'low' });
+  assert.equal(await complete('sys', 'usr', { type: 'object' }), '{}');
+  assert.equal(body.model, 'm');
+  assert.equal(body.reasoning_effort, 'low');
+  assert.deepEqual(body.response_format.json_schema.schema, { type: 'object' });
+  host.close();
+});
+
+test('the retry says what was wrong', async () => {
+  const sent: string[] = [];
+  const replies = [yes('See [John 3:16].'), yes('Stay close [John 15:4].')];
+  await ask({ complete: async (_s, user, schema: any) =>
+    schema.properties.refs ? '{"refs":[]}' : (sent.push(user), JSON.stringify(replies[sent.length - 1])) });
+  assert.doesNotMatch(sent[0], /rejected/);
+  assert.match(sent[1], /rejected[\s\S]*John 3:16/);
+});
+
+/** Search finds only John 15:4; the model suggests the given passages. */
+const suggesting = (suggestion: string) => {
+  let shownToModel = '';
+  const narrow: Library = { ...library, search: async () => [[found[0]]] };
+  const complete: Complete = async (_s, user, schema: any) => {
+    if (schema.properties.refs) return suggestion;
+    shownToModel = user;
+    return JSON.stringify(yes('Love [1 John 4:8].'));
+  };
+  return chat([{ role: 'user', content: 'Does God love me?' }], { library: narrow, complete })
+    .then((r) => ({ r, shownToModel }));
+};
+
+test('passages the model suggests are read from the library and can be cited', async () => {
+  const { r, shownToModel } = await suggesting('{"refs":["1 John 4:8","Hezekiah 3:1"]}');
+  assert.deepEqual(r.verses, [found[3]]);
+  assert.match(shownToModel, /I John 4:8 God is love\./);
+  assert.doesNotMatch(shownToModel, /Hezekiah/);
+});
+
+test('an unreadable suggestion leaves just the search results', async () => {
+  const { r, shownToModel } = await suggesting('sorry');
+  assert.equal(r.covered, false);
+  assert.match(shownToModel, /John 15:4/);
+});
+
+test('modelComplete limits the length of a reply', async (t) => {
+  let body: any;
+  const host = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += c));
+    req.on('end', () => { body = JSON.parse(raw); res.end('{"choices":[{"message":{"content":"{}"}}]}'); });
+  });
+  await new Promise<void>((r) => host.listen(0, r));
+  t.after(() => host.close());
+  const modelUrl = `http://127.0.0.1:${(host.address() as AddressInfo).port}/v1`;
+  await modelComplete({ apiKey: 'k', modelUrl, model: 'm', reasoning: 'low' })('s', 'u', {});
+  assert.equal(body.max_tokens, 3000);
+});
+
+test('modelComplete retries a server error once, then gives its reason', async (t) => {
+  let calls = 0;
+  let failures = 1;
+  const host = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      if (calls++ < failures) { res.statusCode = 500; return res.end('bad harmony output'); }
+      res.end('{"choices":[{"message":{"content":"ok"}}]}');
+    });
+  });
+  await new Promise<void>((r) => host.listen(0, r));
+  t.after(() => host.close());
+  const modelUrl = `http://127.0.0.1:${(host.address() as AddressInfo).port}/v1`;
+  const complete = modelComplete({ apiKey: 'k', modelUrl, model: 'm', reasoning: 'low' });
+  assert.equal(await complete('s', 'u', {}), 'ok');
+  calls = 0; failures = 9;
+  await assert.rejects(complete('s', 'u', {}), /500 bad harmony output/);
+  assert.equal(calls, 2);
+});
+
+test('a citation without a verse cannot be checked, so it is refused', async () => {
+  assert.equal((await ask(model(yes('Abide [John 15:4]. Nathan anointed him [II Samuel 12].')))).covered, false);
+});
+
+test('which messages count as a crisis', async () => {
+  const flagged = async (content: string) => (await ask(model(yes('[John 15:4]')), content)).crisis;
+  for (const m of ['I want to end it all', "I don't want to live anymore", 'I dont want to be alive', 'thinking of taking my own life', 'I want to die'])
+    assert.equal(await flagged(m), true, m);
+  for (const m of ['I want to die to self like Paul', 'How did Jesus end his life on earth?', 'I want to live for God'])
+    assert.equal(await flagged(m), false, m);
+});
+
+test('naming a whole chapter is refused unless part of it was shown', async () => {
+  const genesis = { ref: 'Genesis 1:1', text: 'In the beginning' };
+  const lib: Library = {
+    ...library,
+    expand: (r) => (r === 'Genesis 1:1' ? [genesis] : r === 'John 15:1' ? [{ ref: 'John 15:1', text: 'I am the vine' }] : library.expand(r)),
+  };
+  const run = (answer: string) => chat([{ role: 'user', content: 'q' }], { library: lib, complete: model(yes(answer)).complete });
+  assert.equal((await run('Abide [John 15:4], as Genesis 1 says.')).covered, false);
+  assert.equal((await run('Abide [John 15:4], as John 15 shows.')).covered, true);
+  assert.equal((await run('Abide [John 15:4] in Year 2022 and Week 3.')).covered, true);
+});
+
+test('a long answer is sent back once to be shortened, then accepted', async () => {
+  const long = yes(`${'word '.repeat(150)}[John 15:4].`);
+  const short = yes('Stay close [John 15:4].');
+  const m = model(long, short);
+  assert.equal((await ask(m)).answer, 'Stay close [John 15:4].');
+  assert.equal(m.calls, 2);
+  const stubborn = model(long, long);
+  assert.equal((await ask(stubborn)).covered, true);
+});
+
+test('suggestions with verse text or notes after them still count', async () => {
+  const { r } = await suggesting('{"refs":["1 John 4:8 – “God is love.”"]}');
+  assert.deepEqual(r.verses, [found[3]]);
+});
+
+test('"not covered" is questioned once when the model itself suggested passages', async () => {
+  let answers = 0;
+  const notes: string[] = [];
+  const r = await chat([{ role: 'user', content: 'Should babies be baptised?' }], {
+    library,
+    complete: async (_s, user, schema: any) => {
+      if (schema.properties.refs) return '{"refs":["John 15:4"]}';
+      notes.push(user);
+      return JSON.stringify(answers++ ? yes('Views differ [John 15:4].') : { covered: false, answer: '' });
+    },
+  });
+  assert.equal(r.covered, true);
+  assert.match(notes[1], /do bear on/);
+});
+
+test('an answer that copies out whole verses is sent back once', async () => {
+  const copied = yes('Remain in Me, and I will remain in you [John 15:4]. God works all things together for good [Romans 8:28].');
+  const m = model(copied, yes('Stay close to him [John 15:4].'));
+  assert.equal((await ask(m)).answer, 'Stay close to him [John 15:4].');
+});
+
+test('verses listed beside the answer count as its citations', async () => {
+  const r = await ask(model({ covered: true, answer: 'Stay close to him.', verses: ['John 15:4'] }));
+  assert.deepEqual(r.verses, [found[0]]);
+});
+
+test('a listed verse it was not shown is refused like any other', async () => {
+  const r = await ask(model({ covered: true, answer: 'Stay close [John 15:4].', verses: ['John 3:16'] }));
+  assert.equal(r.covered, false);
+});
+
+test('a verse list typed into the answer text is removed', async () => {
+  const r = await ask(model({ covered: true, answer: 'Stay close [John 15:4].\nverses: John 15:4', verses: ['John 15:4'] }));
+  assert.equal(r.answer, 'Stay close [John 15:4].');
+});
+
+const excerpts = [
+  { book: 'Loyalty and Disloyalty', chapter: 'Chapter 1: Why Loyalty?', text: 'It is required in stewards that a man be found faithful.' },
+  { book: 'Faith Secrets', chapter: 'Chapter 2', text: 'Faith is obeying the gospel.' },
+];
+const books = { search: async () => excerpts };
+const withBooks = (reply: object) => {
+  let shownToModel = '';
+  const complete: Complete = async (_s, user, schema: any) => {
+    if (schema.properties.refs) return '{"refs":[]}';
+    shownToModel = user;
+    return JSON.stringify(reply);
+  };
+  return chat([{ role: 'user', content: 'Why be faithful?' }], { library, books, complete }).then((r) => ({ r, shownToModel }));
+};
+
+test('book excerpts are shown to the model, labelled, and cited ones come back as sources', async () => {
+  const { r, shownToModel } = await withBooks({ covered: true, answer: 'Stay faithful [John 15:4], as [B1] teaches.', verses: [], books: ['B1'] });
+  assert.match(shownToModel, /\[B1\] Loyalty and Disloyalty, Chapter 1: Why Loyalty\?\n.*stewards/);
+  assert.match(shownToModel, /\[B2\] Faith Secrets/);
+  assert.deepEqual(r.sources, [excerpts[0]]);
+  assert.equal(r.answer, 'Stay faithful [John 15:4], as (Loyalty and Disloyalty) teaches.');
+});
+
+test('a book label it was not shown is refused', async () => {
+  const { r } = await withBooks({ covered: true, answer: 'Stay faithful [John 15:4] [B7].', verses: [], books: [] });
+  assert.equal(r.covered, false);
+});
+
+test('a book alone is not enough: the answer still needs a Bible verse', async () => {
+  const { r } = await withBooks({ covered: true, answer: 'Be faithful [B1].', verses: [], books: ['B1'] });
+  assert.equal(r.covered, false);
+});
+
+test('a book label put in the verse list still counts as a book', async () => {
+  const { r } = await withBooks({ covered: true, answer: 'Stay faithful [John 15:4].', verses: ['John 15:4', 'B1'], books: [] });
+  assert.deepEqual(r.sources, [excerpts[0]]);
+  assert.deepEqual(r.verses, [found[0]]);
+});

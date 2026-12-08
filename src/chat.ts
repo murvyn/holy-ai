@@ -1,0 +1,189 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Library, Verse } from './library.ts';
+import type { Books, Excerpt } from './books.ts';
+import type { Config } from './server.ts';
+
+export type Msg = { role: 'user' | 'assistant'; content: string };
+/** Returns the model's raw reply, asked to follow the given JSON schema. */
+export type Complete = (system: string, user: string, schema: object) => Promise<string>;
+export type ChatReply = { answer: string; verses: Verse[]; sources: Excerpt[]; covered: boolean; crisis: boolean };
+
+export const NOT_COVERED = "My library doesn't cover that yet.";
+const HELP =
+  "I'm really glad you told me. If you might be in danger now, call your local emergency number. " +
+  'You can talk to someone at any hour: Samaritans on 116 123 (UK and Ireland), or call or text 988 (US and Canada). ' +
+  'Please also tell someone near you today.';
+const COMFORT = ['Psalms 34:18', 'Matthew 11:28'];
+// A plain word check, so help never depends on the model.
+const CRISIS = /suicid|kill(ing)? myself|end(ing)? (it all|my (own )?life)|tak(e|ing) my (own )?life|want(ed)? to die(?! to (self|sin|the flesh))|(don'?t|do not|don’t) want to (live|be alive|be here)\b(?! (in|with|like))|self[- ]?harm|(hurt|cut)(ting)? myself|no reason to live|better off dead/i;
+
+const prompt = (name: string) => readFileSync(join(import.meta.dirname, '..', 'prompts', name), 'utf8');
+const SYSTEM = prompt('chat.md');
+const SUGGEST = prompt('suggest.md');
+const REFS_SCHEMA = {
+  type: 'object',
+  properties: { refs: { type: 'array', items: { type: 'string' } } },
+  required: ['refs'],
+  additionalProperties: false,
+};
+const SCHEMA = {
+  type: 'object',
+  properties: {
+    covered: { type: 'boolean' },
+    answer: { type: 'string' },
+    verses: { type: 'array', items: { type: 'string' } },
+    books: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['covered', 'answer', 'verses', 'books'],
+  additionalProperties: false,
+};
+
+const REF = /(?:\b(?:[123]|I{1,3})\s+)?\b[A-Z][a-z]+(?:\s+of\s+[A-Z][a-z]+)?\s+\d+:\d+(?:\s*-\s*\d+)?/g;
+const CHAPTER = /((?:\b(?:[123]|I{1,3})\s+)?\b[A-Z][a-z]+(?:\s+of\s+[A-Z][a-z]+)?)\s+(\d+)\b/g;
+const MAX_WORDS = 140;
+const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+type Cited = { verses: Verse[]; sources: Excerpt[] };
+const BOOK_TAG = /^B\d+$/;
+
+/** The verses and book excerpts an answer cites, or what is wrong with its citations. */
+function check(answer: string, listed: { verses: string[]; books: string[] }, shown: Verse[], excerpts: Excerpt[], library: Library): Cited | string {
+  const text = answer.replace(/[‐-―]/g, '-');
+  // Models put [B1] in the verse list now and then; it's still a book.
+  const isTag = (r: string) => BOOK_TAG.test(r.trim());
+  listed = { verses: listed.verses.filter((r) => !isTag(r)), books: [...listed.books, ...listed.verses.filter(isTag)] };
+  const allowed = new Set(shown.map((v) => v.ref));
+  const cited = new Map<string, Verse>();
+  for (const ref of [...[...text.matchAll(REF)].map(([r]) => r), ...listed.verses.map((r) => r.replace(/[‐-―]/g, '-'))]) {
+    const verses = library.expand(ref);
+    if (!verses.length || !verses.every((v) => allowed.has(v.ref))) return `${ref} is not one of the passages you were given.`;
+    for (const v of verses) cited.set(v.ref, v);
+  }
+  const brackets = [...text.matchAll(/\[([^\]]*)\]/g)].map(([, inside]) => inside.split(/\s*[,;]\s*/));
+  if (brackets.flat().some((part) => !part.match(REF) && !BOOK_TAG.test(part))) return 'Every citation needs a verse, like [John 15:4], or a book label, like [B1].';
+  const sources = new Map<number, Excerpt>();
+  for (const tag of [...brackets.flat().filter((p) => BOOK_TAG.test(p)), ...listed.books]) {
+    const n = Number(tag.replace(/^\[?B/, '').replace(/\]$/, ''));
+    if (!excerpts[n - 1]) return `${tag} is not one of the book excerpts you were given.`;
+    sources.set(n, excerpts[n - 1]);
+  }
+  if (!cited.size) return 'It cited no verse. List the verses you used, and cite them in square brackets like [John 15:4].';
+  // A chapter:verse left over is a citation that couldn't be checked.
+  const rest = text.replace(REF, '');
+  if (/\d+:\d+/.test(rest)) return 'Write every citation in full, as Book C:V.';
+  const chapterOf = (ref: string) => ref.replace(/:\d+$/, '');
+  const shownChapters = new Set(shown.map((v) => chapterOf(v.ref)));
+  for (const [whole, book, chapter] of rest.matchAll(CHAPTER)) {
+    const first = library.expand(`${book} ${chapter}:1`)[0];
+    if (first && !shownChapters.has(chapterOf(first.ref))) return `${whole} names a whole chapter you were not shown. Cite verses you were given.`;
+  }
+  return { verses: [...cited.values()], sources: [...sources.values()] };
+}
+
+/** [B1] becomes (Book Title), so the reader sees the book's name. */
+const nameBooks = (answer: string, excerpts: Excerpt[]) =>
+  answer.replace(/\[(B\d+(?:\s*[,;]\s*B\d+)*)\]/g, (_, tags: string) =>
+    `(${[...new Set(tags.split(/\s*[,;]\s*/).map((t) => excerpts[Number(t.slice(1)) - 1].book))].join('; ')})`);
+
+/** Passages the model thinks of. Only the references are its own; the text comes from the library. */
+async function suggested(conversation: string, library: Library, complete: Complete): Promise<Verse[][]> {
+  const raw = await complete(SUGGEST, conversation, REFS_SCHEMA);
+  let refs: unknown;
+  try { refs = JSON.parse(raw)?.refs; } catch { return []; }
+  if (!Array.isArray(refs)) return [];
+  // The model sometimes adds the verse or a note after the reference: keep only the reference.
+  const clean = (r: unknown) => String(r).split(/\s[–—-]\s|[“"(:]\s|[“"(]/)[0].trim();
+  return refs.slice(0, 6).map((r) => library.expand(clean(r)).slice(0, 15)).filter((p) => p.length);
+}
+
+/** Quotation marks stay only around words the passages really say; otherwise it's the model's own wording. */
+function unquote(answer: string, shown: Verse[]): string {
+  const source = words(shown.map((v) => v.text).join(' '));
+  return answer.replace(/["“]([^"“”]+)["”]/g, (all, quote) => (source.includes(words(quote)) ? all : quote));
+}
+
+async function answerFrom(messages: Msg[], library: Library, books: Books | undefined, complete: Complete) {
+  const asked = messages.filter((m) => m.role === 'user').slice(-2).map((m) => m.content);
+  const conversation = messages.slice(-6).map((m) => `${m.role === 'user' ? 'Person' : 'You'}: ${m.content}`).join('\n');
+  // Search alone matches words too literally (grief, "who was David?"), so ask for passages as well.
+  const ideas = await suggested(conversation, library, complete);
+  const passages = [
+    ...ideas,
+    ...(await library.search(asked.join('\n'))),
+  ];
+  const shown = passages.flat();
+  const excerpts = books ? await books.search(asked.join('\n')) : [];
+  const user =
+    `Passages (${library.version}):\n\n` +
+    passages.map((p) => p.map((v) => `${v.ref} ${v.text}`).join('\n')).join('\n\n') +
+    (excerpts.length
+      ? '\n\nBook excerpts:\n\n' + excerpts.map((e, i) => `[B${i + 1}] ${[e.book, e.chapter].filter(Boolean).join(', ')}\n${e.text}`).join('\n\n')
+      : '') +
+    `\n\nConversation:\n${conversation}`;
+
+  let problem = '';
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const note = problem && `\n\nYour last answer was rejected: ${problem}`;
+    const raw = await complete(SYSTEM, user + note, SCHEMA);
+    let reply;
+    try { reply = JSON.parse(raw); } catch { continue; }
+    if (reply?.covered === false) {
+      // It named passages for this question itself, so "nothing to say" is usually the model being timid.
+      if (attempt > 0 || !ideas.length) break;
+      problem = 'The passages do bear on this question. Answer from them, giving the main views where Christians differ.';
+      continue;
+    }
+    if (typeof reply?.answer !== 'string') continue;
+    const list = (x: unknown) => (Array.isArray(x) ? x.map(String) : []);
+    const cited = check(reply.answer, { verses: list(reply.verses), books: list(reply.books) }, shown, excerpts, library);
+    if (typeof cited !== 'string' && attempt === 0) {
+      const length = reply.answer.split(/\s+/).length;
+      const said = words(reply.answer);
+      const copied = cited.verses.filter((v) => said.includes(words(v.text))).length;
+      problem = length > MAX_WORDS ? `It was ${length} words. Keep it under 100.`
+        : copied >= 2 ? 'It copied out verse text. Say it in your own words; the app shows the verses.' : '';
+      if (problem) continue;
+    }
+    if (typeof cited !== 'string') {
+      const answer = nameBooks(unquote(reply.answer.replace(/\s*\bverses:[^\n]*$/i, ''), shown), excerpts);
+      return { answer, ...cited, covered: true };
+    }
+    problem = cited;
+  }
+  if (problem) console.warn(`Not covered after a retry: ${problem}`);
+  return { answer: NOT_COVERED, verses: [] as Verse[], sources: [] as Excerpt[], covered: false };
+}
+
+export async function chat(messages: Msg[], deps: { library: Library; books?: Books; complete: Complete }): Promise<ChatReply> {
+  const crisis = messages.filter((m) => m.role === 'user').slice(-2).some((m) => CRISIS.test(m.content));
+  // No model here: it once told a person who wanted to die about longing for a heavenly home.
+  if (crisis) return { answer: HELP, verses: COMFORT.flatMap((r) => deps.library.expand(r)), sources: [], covered: false, crisis };
+  return { ...(await answerFrom(messages, deps.library, deps.books, deps.complete)), crisis };
+}
+
+export function modelComplete(cfg: Config): Complete {
+  const once = async (system: string, user: string, schema: object) => fetch(`${cfg.modelUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        ...(cfg.modelKey ? { authorization: `Bearer ${cfg.modelKey}` } : {}),
+      },
+      body: JSON.stringify({
+        model: cfg.model,
+        reasoning_effort: cfg.reasoning,
+        max_tokens: 3000, // a model stuck repeating itself stops here, not at the timeout
+        messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+        response_format: { type: 'json_schema', json_schema: { name: 'reply', schema } },
+      }),
+      signal: AbortSignal.timeout(180_000),
+    });
+  return async (system, user, schema) => {
+    let res = await once(system, user, schema);
+    // Ollama sometimes fails to parse gpt-oss's own output; a second go usually works.
+    if (res.status >= 500) res = await once(system, user, schema);
+    if (!res.ok) throw new Error(`Model failed: ${res.status} ${(await res.text()).slice(0, 300)}`);
+    const data = (await res.json()) as { choices: { message: { content: string } }[] };
+    return data.choices[0].message.content;
+  };
+}

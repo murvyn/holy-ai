@@ -1,0 +1,108 @@
+import http from 'node:http';
+import { Readable } from 'node:stream';
+import { timingSafeEqual, createHash } from 'node:crypto';
+import type { ChatReply, Msg } from './chat.ts';
+
+export type Config = {
+  apiKey: string;
+  /** OpenAI-style base URL of the model host, e.g. Ollama's http://127.0.0.1:11434/v1 */
+  modelUrl: string;
+  modelKey?: string;
+  /** The one model every request runs on, whatever the caller names. */
+  model: string;
+  /** Default reasoning effort; low keeps thinking from eating the reply budget. */
+  reasoning: string;
+};
+
+const MAX_BODY = 5 * 1024 * 1024;
+
+const validMessages = (m: unknown): m is Msg[] =>
+  Array.isArray(m) && m.length > 0 && m.at(-1)?.role === 'user' &&
+  m.every((x) => (x?.role === 'user' || x?.role === 'assistant') &&
+    typeof x.content === 'string' && x.content.trim() !== '' && x.content.length <= 4000);
+
+const digest = (s: string) => createHash('sha256').update(s).digest();
+const sameKey = (given: string, key: string) => timingSafeEqual(digest(given), digest(key));
+
+function send(res: http.ServerResponse, status: number, message?: string) {
+  res.writeHead(status, { 'content-type': 'application/json' });
+  res.end(JSON.stringify(message ? { error: { message } } : { ok: true }));
+}
+
+/** Reads the body, draining past the limit so the caller still gets a clean 413. */
+function readBody(req: http.IncomingMessage): Promise<string | null> {
+  return new Promise((resolve, reject) => {
+    const parts: Buffer[] = [];
+    let size = 0;
+    req.on('data', (c: Buffer) => {
+      size += c.length;
+      if (size <= MAX_BODY) parts.push(c);
+    });
+    req.on('end', () => resolve(size > MAX_BODY ? null : Buffer.concat(parts).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+export function createServer(cfg: Config, chat?: (messages: Msg[]) => Promise<ChatReply>): http.Server {
+  return http.createServer(async (req, res) => {
+    if (req.method === 'GET' && req.url === '/health') return send(res, 200);
+    const isChat = req.url === '/v1/chat' && chat !== undefined;
+    if (req.method !== 'POST' || (!isChat && req.url !== '/v1/chat/completions')) return send(res, 404, 'Not found');
+
+    const auth = req.headers.authorization ?? '';
+    const given = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+    if (!given || !sameKey(given, cfg.apiKey)) {
+      req.resume();
+      return send(res, 401, 'Wrong or missing key');
+    }
+
+    const raw = await readBody(req);
+    if (raw === null) return send(res, 413, 'Request too large');
+    let body: Record<string, unknown>;
+    try {
+      body = JSON.parse(raw);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error();
+    } catch {
+      return send(res, 400, 'Body must be a JSON object');
+    }
+
+    if (isChat) {
+      if (!validMessages(body.messages)) return send(res, 400, 'messages must end with a user message, each under 4000 characters');
+      try {
+        const reply = await chat(body.messages);
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify(reply));
+      } catch (e) {
+        console.error('Chat failed:', e);
+        return send(res, 503, 'Holy AI could not answer just now');
+      }
+    }
+
+    body.model = cfg.model;
+    body.reasoning_effort ??= cfg.reasoning;
+
+    // A caller that hangs up stops the model too, so nothing runs for nobody.
+    const stop = new AbortController();
+    res.on('close', () => { if (!res.writableFinished) stop.abort(); });
+
+    let up: Response;
+    try {
+      up = await fetch(`${cfg.modelUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(cfg.modelKey ? { authorization: `Bearer ${cfg.modelKey}` } : {}),
+        },
+        body: JSON.stringify(body),
+        signal: stop.signal,
+      });
+    } catch {
+      if (!stop.signal.aborted) send(res, 503, 'The model is not reachable');
+      return;
+    }
+
+    res.writeHead(up.status, { 'content-type': up.headers.get('content-type') ?? 'application/json' });
+    if (!up.body) return res.end();
+    Readable.fromWeb(up.body as any).on('error', () => res.destroy()).pipe(res);
+  });
+}
