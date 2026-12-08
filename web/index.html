@@ -25,6 +25,7 @@
   --tint: light-dark(rgb(20 34 39 / 0.05), rgb(228 234 235 / 0.07));
   --tint-strong: light-dark(rgb(20 34 39 / 0.09), rgb(228 234 235 / 0.12));
   --bubble: light-dark(#e6eef0, #22302f);
+  --rail: light-dark(#eef0ef, #0c1011); /* the sidebar sits a step back from the page, as in ChatGPT */
   --accent: light-dark(#0b5f68, #7cc8cd);
   --accent-tint: light-dark(#dcecec, #1d3638);
   --primary: light-dark(#1d2a2f, #e4eaeb);
@@ -203,29 +204,56 @@ dialog p { margin: 0 0 1rem; color: var(--ink-2); font-size: 0.9375rem; }
 .danger-btn { border: 0; border-radius: 10px; padding: 0.5rem 1rem; background: var(--alarm); color: light-dark(#fff, #111516); font-weight: 600; }
 .danger-btn:hover { opacity: 0.9; }
 
-/* The rail: your chats, after Perplexity's 280px left rail */
-.rail { position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; border-right: 1px solid var(--hairline); background: var(--canvas); }
-.rail-top { display: flex; align-items: center; justify-content: space-between; height: 56px; padding: 0 0.625rem 0 0.75rem; flex: none; }
+/* The rail: your chats. Structure after ChatGPT's and Claude's sidebars (icon + label rows, 36px, 8px radius, 14px),
+   a sign-in card at the foot for guests and a profile row for members. */
+.rail { position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; border-right: 1px solid var(--hairline); background: var(--rail); }
+.rail-top { display: flex; align-items: center; height: 56px; padding: 0 0.75rem; flex: none; }
+.rail .brand { display: inline-flex; align-items: center; gap: 0.5rem; }
+.rail .brand i { font-size: 1.25rem; color: var(--accent); }
+.rail-actions { display: grid; gap: 2px; padding: 0 0.5rem 0.5rem; flex: none; }
+.nav-item {
+  display: flex; align-items: center; gap: 0.625rem; width: 100%; height: 36px; padding: 0 0.625rem;
+  border: 0; border-radius: 8px; background: none; color: var(--ink); font: 400 0.875rem/1 var(--sans); text-align: left;
+  transition: background-color 150ms ease;
+}
+.nav-item i { flex: none; font-size: 1.125rem; color: var(--ink-2); }
+.nav-item:hover { background: var(--tint); }
+.nav-item.search { cursor: text; }
+.nav-item.search:focus-within { background: var(--surface); box-shadow: inset 0 0 0 1px var(--hairline); }
+.nav-item input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; }
+.nav-item input::placeholder { color: var(--ink-2); }
+.nav-item input:focus-visible { outline: none; }
+.nav-item.search:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
 .threads { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0 0.5rem 1rem; }
-.threads h2 { margin: 1rem 0.5rem 0.25rem; font: 500 0.75rem/1rem var(--sans); color: var(--ink-3); }
-.empty-list { margin: 1rem 0.5rem; color: var(--ink-3); font-size: 0.875rem; }
-.item { display: flex; align-items: center; height: 32px; border-radius: 6px; }
+.threads h2 { margin: 1.125rem 0.625rem 0.375rem; font: 500 0.75rem/1rem var(--sans); color: var(--ink-3); }
+.empty { display: grid; justify-items: start; gap: 0.25rem; margin: 1.5rem 0.625rem; }
+.empty i { font-size: 1.5rem; color: var(--ink-3); margin-bottom: 0.25rem; }
+.empty strong { font-size: 0.875rem; font-weight: 600; }
+.empty span { color: var(--ink-3); font-size: 0.8125rem; line-height: 1.25rem; }
+.item { display: flex; align-items: center; height: 36px; border-radius: 8px; transition: background-color 150ms ease; }
 .item:hover, .item:focus-within { background: var(--tint); }
 .item.current { background: var(--tint-strong); }
-.item a { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; padding: 0 0.5rem; border-radius: 6px; color: var(--ink); text-decoration: none; font-size: 0.875rem; }
+.item a { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; padding: 0 0.625rem; border-radius: 8px; color: var(--ink); text-decoration: none; font-size: 0.875rem; }
 .item a span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.item .icon-btn { width: 28px; height: 28px; margin-right: 2px; font-size: 1rem; color: var(--ink-3); opacity: 0; }
+.item .icon-btn { width: 30px; height: 30px; margin-right: 3px; border-radius: 6px; font-size: 1rem; color: var(--ink-3); opacity: 0; }
 .item:hover .icon-btn, .item:focus-within .icon-btn, .item.current .icon-btn { opacity: 1; }
 @media (hover: none) { .item .icon-btn { opacity: 1; } }
-.rail-foot { flex: none; display: grid; gap: 0.625rem; padding: 0.875rem 1rem calc(1rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--hairline); }
-.usage { margin: 0; color: var(--ink-2); font-size: 0.8125rem; font-weight: 600; font-variant-numeric: tabular-nums; }
-.signin-note { margin: 0; color: var(--ink-3); font-size: 0.8125rem; line-height: 1.25rem; }
-.signin-slot { min-height: 44px; }
+.rail-foot { flex: none; display: grid; gap: 0.5rem; padding: 0.75rem 0.75rem calc(0.75rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--hairline); }
+.quota { display: flex; align-items: center; gap: 0.5rem; margin: 0; padding: 0 0.375rem; color: var(--ink-2); font-size: 0.8125rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.quota i { font-size: 1rem; color: var(--ink-3); }
+.signin-card { display: grid; gap: 0.25rem; padding: 0.875rem; border: 1px solid var(--hairline); border-radius: 12px; background: var(--surface); }
+.signin-card strong { font-size: 0.875rem; font-weight: 600; }
+.signin-card p { margin: 0; color: var(--ink-2); font-size: 0.8125rem; line-height: 1.25rem; }
+.signin-slot { min-height: 40px; }
+.signin-card .signin-slot { margin-top: 0.5rem; }
+/* Google's button is a light document in an iframe; matching its colour scheme keeps it from sitting on a white box in dark mode. */
+.signin-slot iframe { color-scheme: light; }
 .signin-error { margin: 0; color: var(--alarm); font-size: 0.8125rem; }
-.who { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-.who .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 0.875rem; font-weight: 600; }
-.link-btn { flex: none; border: 0; border-radius: 6px; padding: 0.25rem 0.5rem; background: none; color: var(--ink-2); font-size: 0.8125rem; font-weight: 500; }
-.link-btn:hover { background: var(--tint); color: var(--ink); }
+.profile { display: flex; align-items: center; gap: 0.625rem; padding: 0.375rem; border-radius: 10px; }
+.avatar { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: var(--canvas); font: 600 0.875rem/1 var(--sans); }
+.profile .who { flex: 1; min-width: 0; display: grid; }
+.profile .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 0.875rem; font-weight: 600; }
+.profile .quota-line { color: var(--ink-3); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
 .scrim { display: none; }
 
 /* At the limit a card above the composer says why and when; the composer stays, because a message asking for help is always answered */
@@ -264,14 +292,14 @@ dialog p { margin: 0 0 1rem; color: var(--ink-2); font-size: 0.9375rem; }
 <a class="skip" href="#question">Skip to the question box</a>
 <aside class="rail" id="rail" aria-label="Your chats">
   <div class="rail-top">
-    <a class="brand" href="/" translate="no">Lamp</a>
-    <button class="icon-btn" type="button" id="new" aria-label="New chat" title="New chat"><i class="ph ph-note-pencil" aria-hidden="true"></i></button>
+    <a class="brand" href="/" translate="no"><i class="ph ph-book-open-text" aria-hidden="true"></i>Lamp</a>
+  </div>
+  <div class="rail-actions">
+    <button class="nav-item" type="button" id="new"><i class="ph ph-note-pencil" aria-hidden="true"></i><span>New chat</span></button>
+    <label class="nav-item search"><i class="ph ph-magnifying-glass" aria-hidden="true"></i><span class="visually-hidden">Search chats</span><input id="search" type="search" placeholder="Search chats" autocomplete="off"></label>
   </div>
   <nav class="threads" id="threads" aria-label="Chats"></nav>
-  <div class="rail-foot">
-    <p class="usage" id="usage" aria-live="polite"></p>
-    <div id="account"></div>
-  </div>
+  <div class="rail-foot" id="account" aria-live="polite"></div>
 </aside>
 <button class="scrim" id="scrim" type="button" aria-label="Close your chats" hidden></button>
 
@@ -489,17 +517,21 @@ function render(lamp, reply, seconds) {
 }
 
 // ---- Your chats (the rail) ---------------------------------------------------
+const empty = (title, text) => el('div', { className: 'empty' }, icon('chats-circle'), el('strong', { textContent: title }), el('span', { textContent: text }));
+let query = ''; // the "Search chats" box
 function renderRail() {
   const list = $('threads');
   list.replaceChildren();
-  if (!threads.length) return list.append(el('p', { className: 'empty-list', textContent: 'Your chats will show up here.' }));
+  if (!threads.length) return list.append(empty('No chats yet', 'Your questions and answers will be kept here.'));
+  const shown = query ? threads.filter((t) => t.title.toLowerCase().includes(query)) : threads;
+  if (!shown.length) return list.append(empty('No matching chats', 'Try another word from the question.'));
   const today = dayOf(Date.now());
   const groupOf = (t) => {
     const days = Math.round((today - dayOf(t)) / 86_400_000);
     return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days < 7 ? 'Previous 7 days' : 'Older';
   };
   let heading = '';
-  for (const t of threads) {
+  for (const t of shown) {
     if (groupOf(t.updatedAt) !== heading) list.append(el('h2', { textContent: (heading = groupOf(t.updatedAt)) }));
     const link = el('a', { href: `/?c=${encodeURIComponent(t.id)}`, title: t.title }, el('span', { textContent: t.title }));
     link.addEventListener('click', (e) => {
@@ -538,15 +570,25 @@ function confirmDelete(t) {
 function renderAccount() {
   const u = me.usage;
   const left = Math.max(0, u.limit - u.used);
-  $('usage').textContent = left > 0 ? `${left} of ${u.limit} left today` : `None left until ${when(u.resetAt)}`;
-  const account = $('account');
-  account.replaceChildren();
+  const quota = left > 0 ? `${left} of ${u.limit} questions left today` : `None left until ${when(u.resetAt)}`;
+  const foot = $('account');
+  foot.replaceChildren();
   if (me.kind === 'member') {
-    const out = el('button', { type: 'button', className: 'link-btn', textContent: 'Sign out' });
+    const name = me.name ?? 'Signed in';
+    const out = el('button', { type: 'button', className: 'icon-btn', ariaLabel: 'Sign out', title: 'Sign out' }, icon('sign-out'));
     out.addEventListener('click', signOut);
-    account.append(el('div', { className: 'who' }, el('span', { className: 'name', textContent: me.name ?? 'Signed in' }), out));
-  } else if (me.googleClientId) {
-    account.append(el('p', { className: 'signin-note', textContent: `Sign in to keep your chats on every device and ask up to ${me.memberLimit} a day.` }), signInButton());
+    foot.append(el('div', { className: 'profile' },
+      el('span', { className: 'avatar', ariaHidden: 'true', textContent: name.trim().charAt(0).toUpperCase() }),
+      el('div', { className: 'who' }, el('span', { className: 'name', textContent: name }), el('span', { className: 'quota-line', textContent: quota })),
+      out));
+    return;
+  }
+  foot.append(el('p', { className: 'quota' }, icon('chat-circle-text'), quota));
+  if (me.googleClientId) {
+    foot.append(el('div', { className: 'signin-card' },
+      el('strong', { textContent: 'Save your chats' }),
+      el('p', { textContent: `Sign in to keep them on every device and ask up to ${me.memberLimit} questions a day.` }),
+      signInButton()));
   }
 }
 
@@ -555,7 +597,7 @@ function loadGoogle() {
   return (google ??= new Promise((resolve, reject) => {
     const script = el('script', { src: 'https://accounts.google.com/gsi/client', async: true });
     script.onload = () => {
-      window.google.accounts.id.initialize({ client_id: me.googleClientId, callback: onCredential, cancel_on_tap_outside: true });
+      window.google.accounts.id.initialize({ client_id: me.googleClientId, callback: onCredential, cancel_on_tap_outside: true, context: 'signin', use_fedcm_for_prompt: true, itp_support: true });
       resolve(window.google.accounts.id);
     };
     script.onerror = () => reject(new Error('Google sign-in did not load'));
@@ -568,7 +610,7 @@ function signInButton() {
   loadGoogle()
     .then((id) => id.renderButton(slot, {
       theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'filled_black' : 'outline',
-      size: 'large', shape: 'pill', text: 'signin_with', width: 232,
+      size: 'large', shape: 'pill', text: 'signin_with', width: Math.min(400, Math.max(200, slot.clientWidth || 232)),
     }))
     .catch(() => slot.replaceChildren(el('p', { className: 'signin-error', textContent: 'Google sign-in didn’t load. Check your connection, then reload.' })));
   return slot;
@@ -761,6 +803,7 @@ box.addEventListener('keydown', (e) => {
     form.requestSubmit();
   }
 });
+$('search').addEventListener('input', (e) => { query = e.target.value.trim().toLowerCase(); renderRail(); });
 for (const id of ['new', 'new-top']) $(id).addEventListener('click', () => { closeDrawer(); newChat(true); });
 const fromUrl = () => new URLSearchParams(location.search).get('c');
 window.addEventListener('popstate', () => (fromUrl() ? openThread(fromUrl(), false) : newChat(false)));
@@ -770,6 +813,8 @@ renderAccount();
 await refreshThreads();
 if (fromUrl()) await openThread(fromUrl(), false); else newChat(false);
 updateLimit();
+// Google's "Sign in as …" prompt for guests already signed in to Google; Google spaces it out if dismissed.
+if (me.kind === 'guest' && me.googleClientId) loadGoogle().then((id) => id.prompt()).catch(() => {});
 </script>
 </body>
 </html>

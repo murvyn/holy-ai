@@ -7,7 +7,7 @@ A chat that answers from the Bible and the user's books. Built from real referen
 - **Kombai gallery, "AI chat reasoning response"**: answer as plain text, question in a tinted bubble on the right, a quiet "Worked for 12s" line, sources as small inline chips.
 - **Kombai gallery, Skervald** (live preview, measured): white composer, 28px radius, 1px ink hairline at 10%, layered soft shadow, tools row inside.
 
-- **Perplexity's left rail** (same analysis): a 280px rail on the canvas with a hairline divider, 32px items at 6px radius, the open item tinted. On phones it is a drawer behind a menu button.
+- **ChatGPT's sidebar** (measured live): icon + label rows at 36px, 8px radius, 14px text; the sidebar one step darker than the page. Lamp's rail: New chat and Search chats on top, chats grouped by day, a "Save your chats" card with Google's button for guests, an avatar + name + questions-left row for members. On phones it is a drawer behind a menu button.
 
 ## The one rule
 Quoted sources (verses, book excerpts) are set in **Source Serif 4**. Everything Lamp writes, and every control, is set in **Hanken Grotesk**. The reader can always tell God's word and the books from the AI's words.
