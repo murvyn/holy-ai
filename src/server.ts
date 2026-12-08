@@ -26,13 +26,13 @@ const validMessages = (m: unknown): m is Msg[] =>
 const digest = (s: string) => createHash('sha256').update(s).digest();
 const sameKey = (given: string, key: string) => timingSafeEqual(digest(given), digest(key));
 
-function send(res: http.ServerResponse, status: number, message?: string) {
+export function send(res: http.ServerResponse, status: number, message?: string) {
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(message ? { error: { message } } : { ok: true }));
 }
 
 /** Reads the body, draining past the limit so the caller still gets a clean 413. */
-function readBody(req: http.IncomingMessage): Promise<string | null> {
+export function readBody(req: http.IncomingMessage): Promise<string | null> {
   return new Promise((resolve, reject) => {
     const parts: Buffer[] = [];
     let size = 0;
@@ -45,7 +45,12 @@ function readBody(req: http.IncomingMessage): Promise<string | null> {
   });
 }
 
-export function createServer(cfg: Config, chat?: (messages: Msg[]) => Promise<ChatReply>): http.Server {
+export function createServer(
+  cfg: Config,
+  chat?: (messages: Msg[]) => Promise<ChatReply>,
+  /** Lamp's cookie routes (`/api`, `/internal`); answers false for anything else. */
+  lamp?: (req: http.IncomingMessage, res: http.ServerResponse) => Promise<boolean>,
+): http.Server {
   return http.createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/health') return send(res, 200);
     if (req.method === 'GET' && req.url === '/') {
@@ -53,6 +58,7 @@ export function createServer(cfg: Config, chat?: (messages: Msg[]) => Promise<Ch
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(await readFile(join(import.meta.dirname, '..', 'web', 'index.html')));
     }
+    if (lamp && (await lamp(req, res))) return;
     const isChat = req.url === '/v1/chat' && chat !== undefined;
     if (req.method !== 'POST' || (!isChat && req.url !== '/v1/chat/completions')) return send(res, 404, 'Not found');
 

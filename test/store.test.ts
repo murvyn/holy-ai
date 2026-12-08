@@ -113,3 +113,13 @@ test('deleteIdle removes idle guests with their data and keeps member data', () 
   assert.equal(s.findSession(member.token, T + 91 * D), undefined);
   assert.equal(s.thread('user:u1', mt)?.title, 'M');
 });
+
+test('deleteEmptyThread deletes only a thread with no messages', () => {
+  const s = fresh();
+  const empty = s.createThread('guest:g', 'E', T);
+  const full = s.createThread('guest:g', 'F', T);
+  s.addMessage(full, 'user', 'Q', null, T);
+  s.deleteEmptyThread(empty);
+  s.deleteEmptyThread(full);
+  assert.deepEqual(s.listThreads('guest:g', 10).map((x) => x.id), [full]);
+});

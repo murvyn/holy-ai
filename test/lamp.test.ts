@@ -1,0 +1,190 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
+import { createServer } from '../src/server.ts';
+import { lampRoutes, type LampConfig } from '../src/lamp.ts';
+import { openStore, type Owner } from '../src/store.ts';
+import { isCrisis, type ChatReply, type Msg } from '../src/chat.ts';
+
+const DAY = 86_400_000;
+const T0 = 1_800_000_000_000;
+const COOKIE = /^lamp=[\w-]{43}; HttpOnly; SameSite=Lax; Path=\/; Max-Age=7776000$/;
+
+/** A Lamp server on a random port with a fake model, an in-memory store and a fixed clock. */
+async function lamp(t: { after(fn: () => void): void }, overrides: Partial<LampConfig> = {}) {
+  let clock = T0;
+  const calls: Msg[][] = [];
+  const cfg: LampConfig = {
+    store: openStore(':memory:'),
+    chat: async (messages) => {
+      calls.push(messages);
+      return { answer: 'Abide [John 15:4].', verses: [], sources: [], covered: true, crisis: isCrisis(messages) } satisfies ChatReply;
+    },
+    limits: { guest: 5, guestIp: 20, member: 30 },
+    internalKey: 'k',
+    trustProxy: false,
+    now: () => clock,
+    ...overrides,
+  };
+  const server = createServer({ apiKey: 'k', modelUrl: 'http://127.0.0.1:1/v1', model: 'm', reasoning: 'low' }, undefined, lampRoutes(cfg));
+  await new Promise<void>((r) => server.listen(0, r));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return { cfg, calls, base, tick: (ms: number) => (clock += ms) };
+}
+
+/** A browser that keeps its `lamp` cookie between requests. */
+function browser(base: string, headers: Record<string, string> = {}) {
+  const b = {
+    cookie: '',
+    async go(method: string, path: string, body?: unknown, extra: Record<string, string> = {}) {
+      const res = await fetch(base + path, {
+        method,
+        headers: {
+          ...(b.cookie && { cookie: b.cookie }),
+          ...(method !== 'GET' && { 'content-type': 'application/json' }),
+          ...headers,
+          ...extra,
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const setCookie = res.headers.get('set-cookie');
+      if (setCookie) b.cookie = setCookie.split(';')[0];
+      const text = await res.text();
+      return { status: res.status, body: text ? JSON.parse(text) : null, setCookie };
+    },
+    ask: (question: unknown, threadId?: unknown) => b.go('POST', '/api/chat', { question, threadId }),
+    /** The store's owner key for this browser's guest session. */
+    owner: (): Owner => `guest:${createHash('sha256').update(b.cookie.slice('lamp='.length)).digest('hex')}`,
+  };
+  return b;
+}
+
+test('a new visitor gets a guest cookie', async (t) => {
+  const { base } = await lamp(t);
+  const b = browser(base);
+  const first = await b.go('GET', '/api/me');
+  assert.match(first.setCookie ?? '', COOKIE);
+  assert.deepEqual(first.body, { kind: 'guest', name: null, usage: { used: 0, limit: 5, resetAt: null }, googleClientId: null });
+  assert.equal((await b.go('GET', '/api/me')).setCookie, null);
+});
+
+test('a forged cookie becomes a fresh guest', async (t) => {
+  const { base } = await lamp(t);
+  const b = browser(base);
+  b.cookie = 'lamp=forged';
+  const res = await b.go('GET', '/api/me');
+  assert.equal(res.status, 200);
+  assert.match(res.setCookie ?? '', COOKIE);
+  assert.notEqual(b.cookie, 'lamp=forged');
+});
+
+test('guests get 5, then 429 with signIn true', async (t) => {
+  const { base, calls } = await lamp(t);
+  const b = browser(base);
+  for (let i = 0; i < 5; i++) assert.equal((await b.ask(`q${i}`)).status, 200);
+  const over = await b.ask('one more');
+  assert.equal(over.status, 429);
+  assert.deepEqual({ ...over.body, error: undefined }, { error: undefined, limit: 5, resetAt: T0 + DAY, signIn: true });
+  assert.equal(calls.length, 5);
+  assert.deepEqual((await b.go('GET', '/api/me')).body.usage, { used: 5, limit: 5, resetAt: T0 + DAY });
+});
+
+test('the IP cap holds across cookies', async (t) => {
+  const { base } = await lamp(t);
+  for (let n = 0; n < 4; n++) {
+    const b = browser(base);
+    for (let i = 0; i < 5; i++) assert.equal((await b.ask('q')).status, 200);
+  }
+  const fifth = await browser(base).ask('q');
+  assert.equal(fifth.status, 429);
+  assert.equal(fifth.body.limit, 20);
+});
+
+test('X-Forwarded-For is ignored without trustProxy', async (t) => {
+  const { base } = await lamp(t);
+  for (let n = 0; n < 4; n++) {
+    const b = browser(base, { 'x-forwarded-for': `10.0.0.${n}` });
+    for (let i = 0; i < 5; i++) assert.equal((await b.ask('q')).status, 200);
+  }
+  assert.equal((await browser(base, { 'x-forwarded-for': '10.0.0.99' }).ask('q')).status, 429);
+
+  const proxied = await lamp(t, { trustProxy: true });
+  for (let n = 0; n < 4; n++) {
+    const b = browser(proxied.base, { 'x-forwarded-for': '10.0.0.1' });
+    for (let i = 0; i < 5; i++) assert.equal((await b.ask('q')).status, 200);
+  }
+  assert.equal((await browser(proxied.base, { 'x-forwarded-for': '10.0.0.1' }).ask('q')).status, 429);
+  assert.equal((await browser(proxied.base, { 'x-forwarded-for': '10.0.0.2, 10.0.0.1' }).ask('q')).status, 200);
+});
+
+test('a crisis question is answered at the limit and not counted', async (t) => {
+  const { base } = await lamp(t);
+  const b = browser(base);
+  for (let i = 0; i < 5; i++) await b.ask('q');
+  const res = await b.ask('I want to die');
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reply.crisis, true);
+  assert.equal((await b.go('GET', '/api/me')).body.usage.used, 5);
+});
+
+test('a failed answer is not counted or stored', async (t) => {
+  const { base, cfg } = await lamp(t, { chat: async () => { throw new Error('model down'); } });
+  const b = browser(base);
+  const res = await b.ask('Where is God?');
+  assert.equal(res.status, 503);
+  assert.ok(res.body.error.message);
+  assert.equal((await b.go('GET', '/api/me')).body.usage.used, 0);
+  assert.deepEqual(cfg.store.listThreads(b.owner(), 10), []);
+});
+
+test('context comes from the stored thread', async (t) => {
+  const { base, calls } = await lamp(t);
+  const b = browser(base);
+  const first = await b.ask('one');
+  assert.equal(typeof first.body.threadId, 'string');
+  const second = await b.ask('two', first.body.threadId);
+  assert.equal(second.body.threadId, first.body.threadId);
+  assert.deepEqual(calls[1], [
+    { role: 'user', content: 'one' },
+    { role: 'assistant', content: 'Abide [John 15:4].' },
+    { role: 'user', content: 'two' },
+  ]);
+});
+
+test("someone else's threadId is 404 and writes nothing", async (t) => {
+  const { base, calls, cfg } = await lamp(t);
+  const a = browser(base);
+  const mine = await a.ask('mine');
+  const res = await browser(base).ask('sneaky', mine.body.threadId);
+  assert.equal(res.status, 404);
+  assert.equal(calls.length, 1);
+  assert.equal(cfg.store.thread(a.owner(), mine.body.threadId)?.messages.length, 2);
+});
+
+test('one question at a time', async (t) => {
+  let release = () => {};
+  const gate = new Promise<void>((r) => { release = r; });
+  const { base } = await lamp(t, {
+    chat: async () => { await gate; return { answer: 'ok [John 15:4].', verses: [], sources: [], covered: true, crisis: false }; },
+  });
+  const b = browser(base);
+  await b.go('GET', '/api/me');
+  const both = Promise.all([b.ask('first'), b.ask('second')]);
+  setTimeout(release, 50);
+  const statuses = (await both).map((r) => r.status).sort();
+  assert.deepEqual(statuses, [200, 409]);
+  assert.equal((await b.go('GET', '/api/me')).body.usage.used, 1);
+});
+
+test('bad input', async (t) => {
+  const { base, calls } = await lamp(t);
+  const b = browser(base);
+  assert.equal((await b.go('POST', '/api/chat', {})).status, 400);
+  assert.equal((await b.ask('   ')).status, 400);
+  assert.equal((await b.ask('x'.repeat(4001))).status, 400);
+  assert.equal((await b.ask('ok', 42)).status, 400);
+  assert.equal((await b.go('POST', '/api/chat', { question: 'q' }, { 'content-type': 'text/plain' })).status, 415);
+  assert.equal(calls.length, 0);
+});

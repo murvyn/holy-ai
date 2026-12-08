@@ -116,6 +116,11 @@ export function openStore(path: string) {
       q('DELETE FROM messages WHERE id = ?').run(id);
     },
 
+    /** Removes a thread that has no messages, whoever owns it now (a sign-in may have moved it). */
+    deleteEmptyThread(id: string) {
+      q('DELETE FROM threads WHERE id = ? AND NOT EXISTS (SELECT 1 FROM messages WHERE thread_id = ?)').run(id, id);
+    },
+
     deleteThread(owner: Owner, id: string): boolean {
       return Number(q('DELETE FROM threads WHERE id = ? AND owner = ?').run(id, owner).changes) > 0;
     },
