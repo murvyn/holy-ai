@@ -139,5 +139,5 @@ test('the chat page is served at /, without a key', async () => {
   const res = await fetch(`${base}/`);
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-type')!, /text\/html/);
-  assert.match(await res.text(), /<title>Holy AI<\/title>/);
+  assert.match(await res.text(), /<title>Lamp<\/title>/);
 });
