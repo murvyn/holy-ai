@@ -81,6 +81,10 @@ function check(answer: string, listed: { verses: string[]; books: string[] }, sh
   return { verses: [...cited.values()], sources: [...sources.values()] };
 }
 
+/** The model sometimes types its field lists ("**verses**: ...") or markdown into the answer: the reader sees neither. */
+const tidy = (answer: string) =>
+  answer.replace(/^[ \t]*\**[ \t]*(verses|books)[ \t]*\**[ \t]*:.*$/gim, '').replace(/\*\*/g, '').replace(/\n{3,}/g, '\n\n').trim();
+
 /** [B1] becomes (Book Title), so the reader sees the book's name. */
 const nameBooks = (answer: string, excerpts: Excerpt[]) =>
   answer.replace(/\[(B\d+(?:\s*[,;]\s*B\d+)*)\]/g, (_, tags: string) =>
@@ -146,7 +150,7 @@ async function answerFrom(messages: Msg[], library: Library, books: Books | unde
       if (problem) continue;
     }
     if (typeof cited !== 'string') {
-      const answer = nameBooks(unquote(reply.answer.replace(/\s*\bverses:[^\n]*$/i, ''), shown), excerpts);
+      const answer = nameBooks(unquote(tidy(reply.answer), shown), excerpts);
       return { answer, ...cited, covered: true };
     }
     problem = cited;

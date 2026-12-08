@@ -3,254 +3,261 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#0b0e14">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f7f6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111516" media="(prefers-color-scheme: dark)">
 <title>Lamp</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0e14'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23e9a86a'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23142227'/%3E%3Ctext x='16' y='22' font-family='Georgia' font-size='18' fill='%23f6f7f6' text-anchor='middle'%3EL%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="preconnect" href="https://api.fontshare.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,400;0,9..144,600;1,9..144,300;1,9..144,400&display=swap">
-<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/regular/style.css">
 <style>
-/* "First Light", The Quiet Time's palette: ink night, dawn amber, bone parchment. */
+/* Design notes and references: web/DESIGN.md */
 :root {
-  color-scheme: dark;
-  --ink: #0b0e14;
-  --night: #121722;
-  --cream: #f2f0eb;
-  --parchment: #f4efe4;
-  --page-ink: #1d1f26;
-  --page-muted: #6b6559;
-  --page-line: #e2d9c7;
-  --muted: #a3a3ab;
-  --line: rgb(242 240 235 / 0.12);
-  --dawn: #e9a86a;
-  --dawn-deep: #8a4b12;      /* amber that reads on parchment (6:1) */
-  --dawn-wash: #f6dfc4;
-  --alarm: #f2a08f;
+  color-scheme: light dark;
+  --canvas: light-dark(#f6f7f6, #111516);
+  --surface: light-dark(#ffffff, #181d1f);
+  --ink: light-dark(#142227, #e4eaeb);
+  --ink-2: light-dark(#3f5056, #b3c0c3);
+  --ink-3: light-dark(#5f6f75, #8a999e);
+  --hairline: light-dark(rgb(20 34 39 / 0.1), rgb(228 234 235 / 0.1));
+  --tint: light-dark(rgb(20 34 39 / 0.05), rgb(228 234 235 / 0.07));
+  --tint-strong: light-dark(rgb(20 34 39 / 0.09), rgb(228 234 235 / 0.12));
+  --bubble: light-dark(#e6eef0, #22302f);
+  --accent: light-dark(#0b5f68, #7cc8cd);
+  --accent-tint: light-dark(#dcecec, #1d3638);
+  --primary: light-dark(#1d2a2f, #e4eaeb);
+  --on-primary: light-dark(#f6f7f6, #111516);
+  --alarm: light-dark(#a23544, #f09aa6);
+  --shadow-composer: 0 1px 2px light-dark(rgb(20 40 48 / 0.05), rgb(0 0 0 / 0.3)), 0 16px 36px -14px light-dark(rgb(18 45 56 / 0.24), rgb(0 0 0 / 0.6));
 
-  --serif: "Fraunces", Georgia, serif;
-  --sans: "Satoshi", system-ui, sans-serif;
-  --radius: 20px;
+  --sans: "Hanken Grotesk", system-ui, sans-serif;
+  --serif: "Source Serif 4", Georgia, serif;
+  --col: min(100% - 2rem, 46rem);
 
-  accent-color: var(--dawn);
-  background: var(--ink);
-  color: var(--cream);
+  accent-color: var(--accent);
+  background: var(--canvas);
+  color: var(--ink);
   font: 400 1rem/1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
 }
 * { box-sizing: border-box; }
-html { scroll-padding-bottom: 9rem; }
-body { margin: 0; min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; overflow-x: hidden; }
-::selection { background: var(--dawn); color: var(--ink); }
-:focus-visible { outline: 2px solid var(--dawn); outline-offset: 3px; border-radius: 4px; }
+html { scroll-padding-bottom: 12rem; }
+body { margin: 0; min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; }
+/* Empty page: the question and the box sit together in the middle, as in Perplexity and ChatGPT. */
+body:has(#welcome) { grid-template-rows: auto 1fr auto 1fr; }
 button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.skip { position: absolute; left: 1rem; top: -4rem; z-index: 3; padding: 0.5rem 0.875rem; border-radius: 999px; background: var(--dawn); color: var(--ink); font-weight: 700; }
-.skip:focus { top: 1rem; }
+.skip { position: absolute; left: 1rem; top: -4rem; z-index: 3; padding: 0.5rem 0.875rem; border-radius: 10px; background: var(--primary); color: var(--on-primary); font-weight: 600; }
+.skip:focus { top: 0.75rem; }
 
-/* The light: a dawn glow behind everything. It brightens while Lamp is reading. */
-.light {
-  position: fixed; inset: -20vh -20vw auto; height: 90vh; z-index: -1; pointer-events: none;
-  background:
-    radial-gradient(40% 45% at 50% 30%, rgb(233 168 106 / 0.30), transparent 70%),
-    radial-gradient(70% 60% at 50% 20%, rgb(233 168 106 / 0.10), transparent 75%);
-  opacity: 0.6;
-  transition: opacity 900ms ease;
+/* Top bar */
+.bar { display: flex; align-items: center; justify-content: space-between; height: 56px; padding: 0 1rem; }
+.brand { font: 600 1.0625rem/1 var(--sans); letter-spacing: -0.01em; color: var(--ink); text-decoration: none; padding: 0.5rem; border-radius: 10px; }
+.bar-actions { display: flex; gap: 0.25rem; }
+.icon-btn {
+  display: inline-grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 10px;
+  background: none; color: var(--ink-2); font-size: 1.25rem;
+  transition: background-color 150ms ease, color 150ms ease;
 }
-body.thinking .light { opacity: 1; animation: breathe 4.8s ease-in-out infinite; }
-@keyframes breathe { 50% { opacity: 0.7; } }
+.icon-btn:hover { background: var(--tint); color: var(--ink); }
+.icon-btn:active { background: var(--tint-strong); }
 
-/* Header */
-header {
-  display: flex; align-items: center; justify-content: space-between; gap: 1rem;
-  padding: 1.25rem clamp(1.25rem, 5vw, 3rem);
-}
-.wordmark { margin: 0; display: flex; align-items: center; gap: 0.625rem; font: 400 1.625rem/1 var(--serif); letter-spacing: -0.01em; }
-.ember { width: 0.625rem; height: 0.625rem; border-radius: 50%; background: var(--dawn); box-shadow: 0 0 0.75rem 0.25rem rgb(233 168 106 / 0.55); }
-.ghost {
-  background: none; border: 1px solid var(--line); border-radius: 999px; padding: 0.5rem 1rem;
-  color: var(--muted); font-weight: 500; font-size: 0.9375rem;
-}
-.ghost:hover { color: var(--cream); border-color: rgb(242 240 235 / 0.3); }
-
-/* Conversation */
-main { width: min(100%, 66rem); margin-inline: auto; padding: 0 clamp(1.25rem, 5vw, 3rem) 2rem; }
-
-.welcome { text-align: center; padding: clamp(3rem, 14vh, 8rem) 0 2rem; }
-.welcome h2 {
-  margin: 0 auto; max-width: 14ch;
-  font: 300 clamp(2.5rem, 7vw, 4.5rem)/1.05 var(--serif); letter-spacing: -0.02em; text-wrap: balance;
-}
-.welcome p { margin: 1.25rem auto 2.5rem; max-width: 30rem; color: var(--muted); font-size: 1.0625rem; text-wrap: pretty; }
-.starters { list-style: none; margin: 0 auto; padding: 0; max-width: 32rem; text-align: left; border-top: 1px solid var(--line); }
-.starters li { border-bottom: 1px solid var(--line); }
+/* Empty state */
+main { padding-bottom: 1.5rem; }
+body:has(#welcome) main { padding-bottom: 0; }
+.welcome { width: var(--col); margin: 0 auto; align-self: end; }
+body:has(#welcome) main { display: grid; align-content: end; }
+.welcome h1 { margin: 0 0 1.5rem; font: 500 1.75rem/2.25rem var(--sans); letter-spacing: -0.015em; text-wrap: balance; }
+.starters { list-style: none; width: var(--col); margin: 1rem auto 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .starters button {
-  width: 100%; background: none; border: 0; padding: 1rem 0.25rem; text-align: left;
-  font: 300 1.25rem/1.4 var(--serif); color: var(--cream);
-  transition: color 200ms ease, padding 200ms ease;
+  border: 0; border-radius: 999px; padding: 0.5rem 0.875rem; background: var(--tint);
+  color: var(--ink); font-size: 0.9375rem; line-height: 1.4; text-align: left;
+  transition: background-color 150ms ease;
 }
-.starters button:hover { color: var(--dawn); padding-left: 0.75rem; }
+.starters button:hover { background: var(--tint-strong); }
+.starters button:active { transform: translateY(1px); }
 
-.exchange { padding-top: 2.5rem; }
-.question {
-  margin: 0 0 1.25rem; max-width: 34ch;
-  font: italic 300 clamp(1.5rem, 3.2vw, 2rem)/1.25 var(--serif); letter-spacing: -0.01em; text-wrap: balance;
-}
+/* A turn: your question, then Lamp's answer */
+.turn { width: var(--col); margin: 0 auto; padding: 1.5rem 0 0.5rem; animation: rise 320ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+.you { display: flex; justify-content: flex-end; margin-bottom: 1.25rem; }
+.bubble { max-width: min(80%, 34rem); margin: 0; padding: 0.625rem 1rem; border-radius: 18px; background: var(--bubble); font-size: 1rem; line-height: 1.5rem; overflow-wrap: anywhere; white-space: pre-wrap; }
 
-/* The page: answer and its margin, on parchment */
-.page {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(15rem, 19rem);
-  color-scheme: light; /* native scrollbars and controls drawn light on the page */
-  background: var(--parchment); color: var(--page-ink);
-  border-radius: var(--radius);
-  box-shadow: 0 1.5rem 4rem -1.5rem rgb(233 168 106 / 0.25), 0 0 0 1px rgb(255 255 255 / 0.04);
-  overflow: hidden;
+.status { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0.75rem; color: var(--ink-3); font-size: 0.8125rem; line-height: 1.25rem; font-weight: 500; }
+.status .secs { font-variant-numeric: tabular-nums; }
+.working .label {
+  background: linear-gradient(90deg, var(--ink-3) 0 35%, var(--ink) 50%, var(--ink-3) 65% 100%) 0 0 / 300% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: shimmer 2.4s linear infinite;
 }
-.reading { padding: clamp(1.5rem, 4vw, 2.75rem); min-width: 0; }
-.answer { font: 400 1.1875rem/1.75 var(--serif); overflow-wrap: anywhere; max-width: 36rem; }
-.answer p { margin: 0 0 1em; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+.answer { font-size: 1.0625rem; line-height: 1.75rem; overflow-wrap: anywhere; }
+.answer p { margin: 0 0 0.875rem; }
 .answer p:last-child { margin-bottom: 0; }
-.cite {
-  background: none; border: 0; padding: 0; font: inherit; color: var(--dawn-deep); white-space: nowrap;
-  text-decoration: underline; text-decoration-color: rgb(138 75 18 / 0.35); text-underline-offset: 4px; text-decoration-thickness: 1px;
+.muted .answer { color: var(--ink-2); }
+.hint { margin: 0.75rem 0 0; color: var(--ink-3); font-size: 0.9375rem; }
+
+/* Inline source chips, after the "AI chat reasoning response" reference */
+.chip {
+  display: inline-flex; align-items: center; gap: 0.25rem; vertical-align: 0.0625rem;
+  margin: 0 0.0625rem; padding: 0 0.4375rem; height: 1.375rem; border: 0; border-radius: 6px;
+  background: var(--tint); color: var(--accent);
+  font: 500 0.8125rem/1 var(--sans); white-space: nowrap;
+  transition: background-color 150ms ease;
 }
-.cite:hover, .cite:focus-visible { text-decoration-color: currentColor; }
-.cite:focus-visible { outline-color: var(--dawn-deep); }
+.chip i { font-size: 0.875rem; color: var(--ink-3); }
+.chip:hover, .chip[aria-expanded="true"] { background: var(--accent-tint); }
 
-.margin {
-  background: #ebe4d5; border-left: 1px solid var(--page-line);
-  padding: clamp(1.5rem, 3vw, 2rem) 1.375rem;
-  max-height: 34rem; overflow: auto; overscroll-behavior: contain;
-  scrollbar-width: thin; scrollbar-color: #b9ab90 transparent;
-}
-.margin h3 { margin: 0 0 1rem; font: 500 0.8125rem/1.3 var(--sans); color: var(--page-muted); }
-.verse { margin: 0 -0.625rem 1.125rem; padding: 0.5rem 0.625rem; border-radius: 10px; transition: background-color 500ms ease; }
-.verse:last-child { margin-bottom: 0; }
-.verse.lit { background: var(--dawn-wash); }
-.verse cite { display: block; font: 700 0.8125rem/1.3 var(--sans); font-style: normal; color: var(--dawn-deep); }
-.verse p { margin: 0.375rem 0 0; font: 400 0.9688rem/1.6 var(--serif); }
-.verse sup { font: 700 0.625rem var(--sans); color: var(--page-muted); margin-right: 0.2em; }
+.cited { display: flex; flex-wrap: wrap; gap: 0.375rem; margin-top: 0.875rem; }
+.cited .chip { margin: 0; }
+.actions { display: flex; gap: 0.25rem; margin: 0.5rem 0 0 -0.5rem; }
+.actions .icon-btn { width: 32px; height: 32px; font-size: 1.0625rem; color: var(--ink-3); }
 
-.page.uncovered { grid-template-columns: 1fr; }
-.uncovered .answer { color: var(--page-muted); font-style: italic; }
-.hint { margin: 1rem 0 0; color: var(--page-muted); font: 400 0.9375rem/1.5 var(--sans); }
+/* Quoted sources: Scripture and book excerpts, in the serif */
+.sources { margin-top: 1.25rem; }
+.sources h2 { margin: 0 0 0.5rem; font: 600 0.8125rem/1.25rem var(--sans); color: var(--ink-2); }
+.card { background: var(--surface); border: 1px solid var(--hairline); border-radius: 16px; overflow: hidden; }
+.passage { padding: 1rem 1.25rem 1.125rem; border-top: 1px solid var(--hairline); transition: background-color 600ms ease; scroll-margin: 5rem; }
+.passage:first-child { border-top: 0; }
+.passage.lit { background: var(--accent-tint); }
+.passage h3 { margin: 0 0 0.25rem; font: 600 0.8125rem/1.25rem var(--sans); color: var(--accent); }
+.passage p { margin: 0; font: 400 1.125rem/2rem var(--serif); max-width: 62ch; }
+.more { margin-top: 0.5rem; border: 0; padding: 0.25rem 0; background: none; color: var(--accent); font: 600 0.8125rem/1.25rem var(--sans); }
+.more:hover { text-decoration: underline; text-underline-offset: 3px; }
+.passage sup { font: 600 0.625rem/1 var(--sans); color: var(--ink-3); margin-right: 0.25em; vertical-align: 0.5em; }
 
-/* Crisis: help first, plainly */
-.help .answer { font-size: 1.25rem; }
-.help a { color: #9b2c1c; font-weight: 600; white-space: nowrap; }
-
-/* Books the answer drew on: on the night ground, under the page */
-.books { margin-top: 1rem; display: grid; gap: 0.625rem; }
-.books h3 { margin: 0.5rem 0 0.25rem; font: 500 0.875rem/1.3 var(--sans); color: var(--muted); }
-.book { border: 1px solid var(--line); border-radius: 14px; background: var(--night); }
-.book[open] { border-color: rgb(233 168 106 / 0.35); }
-.book summary { list-style: none; display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 0.875rem; padding: 0.875rem 1.125rem; cursor: pointer; }
+.books { margin-top: 1rem; }
+.book { border-top: 1px solid var(--hairline); scroll-margin: 5rem; transition: background-color 600ms ease; }
+.book:first-child { border-top: 0; }
+.book.lit { background: var(--accent-tint); }
+.book summary { list-style: none; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0 0.75rem; padding: 0.875rem 1.25rem; cursor: pointer; }
 .book summary::-webkit-details-marker { display: none; }
-.book .spine { grid-row: span 2; width: 4px; border-radius: 2px; background: var(--dawn); align-self: stretch; }
-.book .title { font: italic 400 1.0625rem/1.35 var(--serif); color: var(--cream); }
-.book .chapter { font-size: 0.875rem; color: var(--muted); }
-.book blockquote { margin: 0; padding: 0 1.125rem 1.125rem 2.375rem; color: rgb(242 240 235 / 0.85); font: 300 1rem/1.7 var(--serif); overflow-wrap: anywhere; }
+.book summary > i:first-child { font-size: 1.25rem; color: var(--ink-3); }
+.book .title { font: 600 0.9375rem/1.375rem var(--sans); }
+.book .chapter { grid-column: 2; font-size: 0.8125rem; line-height: 1.25rem; color: var(--ink-2); }
+.book .caret { grid-row: 1 / span 2; grid-column: 3; color: var(--ink-3); transition: transform 200ms ease; }
+.book[open] .caret { transform: rotate(180deg); }
+.book blockquote { margin: 0; padding: 0 1.25rem 1.125rem 3.25rem; font: 400 1rem/1.75rem var(--serif); color: var(--ink); max-width: 66ch; overflow-wrap: anywhere; }
 
-.waiting { margin: 0; padding: 1.5rem 0; color: var(--dawn); font: italic 300 1.25rem/1.5 var(--serif); }
-.failed { margin: 0; padding: 1.5rem 0; color: var(--alarm); }
-.failed button { margin-left: 0.75rem; }
+/* Crisis: help first */
+.help { padding: 1rem 1.25rem; border-radius: 16px; background: var(--surface); border: 1px solid color-mix(in srgb, var(--alarm) 35%, transparent); }
+.help p { margin: 0; font-size: 1.0625rem; line-height: 1.75rem; }
+.help a { color: var(--alarm); font-weight: 600; white-space: nowrap; }
 
-/* Composer: a serif line over a hairline, as in The Quiet Time */
-form.ask {
-  position: sticky; bottom: 0; z-index: 2;
-  background: linear-gradient(to top, var(--ink) 70%, transparent);
-  padding: 1.75rem clamp(1.25rem, 5vw, 3rem) calc(1rem + env(safe-area-inset-bottom));
-}
-.ask .row { width: min(100%, 48rem); margin-inline: auto; display: flex; align-items: end; gap: 1rem; }
-.ask textarea {
-  field-sizing: content; width: 100%; min-block-size: 1lh; max-block-size: 7lh; resize: none;
-  background: none; color: var(--cream); border: 0; border-bottom: 1px solid rgb(242 240 235 / 0.25);
-  border-radius: 0; padding: 0.5rem 0 0.625rem;
-  font: 300 1.3125rem/1.45 var(--serif);
-  transition: border-color 300ms ease;
-}
-.ask textarea::placeholder { color: rgb(163 163 171 / 0.8); }
-.ask textarea:focus-visible { outline: none; border-bottom-color: var(--dawn); }
-.ask textarea:not(:placeholder-shown) { border-bottom-color: var(--dawn); }
-.primary {
-  flex: none; border: 0; border-radius: 999px; padding: 0.75rem 1.5rem;
-  background: var(--dawn); color: var(--ink); font-weight: 700; font-size: 1rem;
-  box-shadow: 0 0 1.5rem -0.25rem rgb(233 168 106 / 0.5);
-  transition: background-color 200ms ease, box-shadow 200ms ease;
-}
-.primary:hover:not(:disabled) { background: #f0bb85; box-shadow: 0 0 2rem 0 rgb(233 168 106 / 0.6); }
-.primary:disabled { opacity: 0.5; cursor: progress; box-shadow: none; }
-.ask small { display: block; width: min(100%, 48rem); margin: 0.5rem auto 0; color: var(--muted); font-size: 0.8125rem; }
+.failed { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin: 0; color: var(--alarm); font-size: 0.9375rem; }
+.failed i { font-size: 1.125rem; }
+.text-btn { border: 0; border-radius: 10px; padding: 0.375rem 0.75rem; background: var(--tint); color: var(--ink); font-weight: 500; }
+.text-btn:hover { background: var(--tint-strong); }
 
-/* Key dialog */
+/* Composer, after Skervald */
+.dock { padding: 0 0 calc(0.75rem + env(safe-area-inset-bottom)); }
+body:not(:has(#welcome)) .dock { position: sticky; bottom: 0; z-index: 2; padding-top: 1.5rem; background: linear-gradient(to top, var(--canvas) 70%, transparent); }
+.composer {
+  width: var(--col); margin: 0 auto; padding: 0.875rem 0.75rem 0.625rem 1.125rem;
+  background: var(--surface); border: 1px solid var(--hairline); border-radius: 24px; box-shadow: var(--shadow-composer);
+  transition: border-color 150ms ease;
+}
+.composer:focus-within { border-color: color-mix(in srgb, var(--ink) 22%, transparent); }
+.composer textarea {
+  display: block; width: 100%; field-sizing: content; min-block-size: 1.5rem; max-block-size: 10rem; resize: none;
+  border: 0; padding: 0 0.375rem 0 0; background: none; color: var(--ink);
+  font: 400 1.0625rem/1.5rem var(--sans);
+}
+.composer textarea::placeholder { color: var(--ink-3); }
+.composer textarea:focus-visible { outline: none; }
+.tools { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-top: 0.5rem; }
+.version { color: var(--ink-3); font-size: 0.8125rem; font-weight: 500; }
+.send {
+  display: inline-grid; place-items: center; width: 36px; height: 36px; flex: none; border: 0; border-radius: 999px;
+  background: var(--primary); color: var(--on-primary); font-size: 1.125rem;
+  transition: opacity 150ms ease, transform 100ms ease;
+}
+.send:hover { opacity: 0.88; }
+.send:active { transform: scale(0.96); }
+.send:disabled { opacity: 0.35; cursor: progress; }
+body:has(#welcome) .note { margin-top: 1.5rem; }
+.note { width: var(--col); margin: 0.5rem auto 0; color: var(--ink-3); font-size: 0.75rem; line-height: 1rem; text-align: center; }
+
+/* Key dialog, after Perplexity's sign-in card */
 dialog {
-  border: 1px solid var(--line); border-radius: var(--radius); padding: 1.75rem; width: min(26rem, calc(100% - 2rem));
-  background: var(--night); color: var(--cream);
+  width: min(24rem, calc(100% - 2rem)); padding: 1.5rem; border: 1px solid var(--hairline); border-radius: 16px;
+  background: var(--surface); color: var(--ink); box-shadow: var(--shadow-composer);
 }
-dialog::backdrop { background: rgb(5 7 10 / 0.7); backdrop-filter: blur(4px); }
-dialog h2 { margin: 0 0 0.5rem; font: 400 1.5rem/1.25 var(--serif); }
-dialog p { margin: 0 0 1.25rem; color: var(--muted); }
-dialog code { color: var(--cream); font-size: 0.9em; }
+dialog::backdrop { background: rgb(17 21 22 / 0.4); }
+dialog h2 { margin: 0 0 0.375rem; font: 600 1.125rem/1.5rem var(--sans); }
+dialog p { margin: 0 0 1rem; color: var(--ink-2); font-size: 0.9375rem; }
+dialog code { font-size: 0.875em; color: var(--ink); }
+dialog label { display: block; margin-bottom: 0.375rem; font-size: 0.8125rem; font-weight: 600; color: var(--ink-2); }
 dialog input {
-  width: 100%; background: none; color: var(--cream); border: 0; border-bottom: 1px solid rgb(242 240 235 / 0.25);
-  padding: 0.5rem 0; font: 1rem/1.4 ui-monospace, monospace;
+  width: 100%; height: 40px; padding: 0 0.75rem; border: 1px solid var(--hairline); border-radius: 10px;
+  background: var(--canvas); color: var(--ink); font: 0.9375rem ui-monospace, monospace;
 }
-dialog input:focus-visible { outline: none; border-bottom-color: var(--dawn); }
-dialog .actions { display: flex; justify-content: end; gap: 0.75rem; margin-top: 1.5rem; }
-.error { color: var(--alarm); }
+dialog input:focus-visible { outline-offset: 0; }
+.error { margin: 0.5rem 0 0; color: var(--alarm); font-size: 0.875rem; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1.25rem; }
+.primary-btn { border: 0; border-radius: 10px; padding: 0.5rem 1rem; background: var(--primary); color: var(--on-primary); font-weight: 600; }
+.primary-btn:hover { opacity: 0.9; }
 
-@media (max-width: 52rem) {
-  .page { grid-template-columns: 1fr; }
-  .margin { border-left: 0; border-top: 1px solid var(--page-line); max-height: none; }
-  .welcome { text-align: left; }
-  .welcome h2, .welcome p { margin-inline: 0; }
+@media (max-width: 40rem) {
+  .welcome h1 { font-size: 1.5rem; line-height: 2rem; }
+  .composer { border-radius: 20px; }
+  .passage, .book summary { padding-inline: 1rem; }
+  .book blockquote { padding-left: 1rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition-duration: 0.01ms !important; animation: none !important; }
+  *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; }
+  .working .label { background: none; color: var(--ink-3); }
 }
 </style>
 </head>
 <body>
-<div class="light" aria-hidden="true"></div>
 <a class="skip" href="#question">Skip to the question box</a>
-<header>
-  <h1 class="wordmark" translate="no"><span class="ember" aria-hidden="true"></span>Lamp</h1>
-  <button class="ghost" type="button" id="new">New conversation</button>
+<header class="bar">
+  <a class="brand" href="/" translate="no">Lamp</a>
+  <div class="bar-actions">
+    <button class="icon-btn" type="button" id="new" aria-label="New conversation" title="New conversation"><i class="ph ph-note-pencil" aria-hidden="true"></i></button>
+    <button class="icon-btn" type="button" id="change-key" aria-label="Change key" title="Change key"><i class="ph ph-key" aria-hidden="true"></i></button>
+  </div>
 </header>
 
 <main id="talk" aria-live="polite">
-  <section class="welcome" id="empty">
-    <h2>What’s on your heart today?</h2>
-    <p>Lamp answers only from the Bible and the books in your library, and shows you every verse it used.</p>
-    <ul class="starters">
-      <li><button type="button">How do I stop worrying?</button></li>
-      <li><button type="button">How do I have a quiet time with God?</button></li>
-      <li><button type="button">Who was David, and what was his greatest failure?</button></li>
-      <li><button type="button">Why is loyalty important in a church?</button></li>
-    </ul>
+  <section class="welcome" id="welcome">
+    <h1>Ask anything about the Bible</h1>
   </section>
 </main>
 
-<form class="ask" id="ask">
-  <div class="row">
+<div class="dock">
+  <form class="composer" id="ask">
     <label for="question" class="visually-hidden">Your question</label>
     <textarea id="question" name="question" rows="1" maxlength="4000" placeholder="Ask about a passage, a person or a topic…" autocomplete="off" required></textarea>
-    <button class="primary" type="submit" id="send">Ask</button>
-  </div>
-  <small>Enter to ask. Shift+Enter for a new line.</small>
-</form>
+    <div class="tools">
+      <span class="version">Berean Standard Bible and your books</span>
+      <button class="send" type="submit" id="send" aria-label="Ask"><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
+    </div>
+  </form>
+  <ul class="starters" id="starters">
+    <li><button type="button">How do I stop worrying?</button></li>
+    <li><button type="button">How do I have a quiet time with God?</button></li>
+    <li><button type="button">What was David’s greatest failure?</button></li>
+    <li><button type="button">Why is loyalty important in a church?</button></li>
+  </ul>
+  <p class="note">Lamp answers only from the Bible and your books. Check the verses it shows.</p>
+</div>
 
 <dialog id="key">
   <form method="dialog" id="key-form">
     <h2>Enter your key</h2>
-    <p>It’s the <code>HOLY_API_KEY</code> value in the <code>.env</code> file. This browser remembers it.</p>
-    <label for="key-input" class="visually-hidden">Key</label>
+    <p>Use the <code>HOLY_API_KEY</code> value from the <code>.env</code> file. This browser keeps it.</p>
+    <label for="key-input">Key</label>
     <input id="key-input" name="key" autocomplete="off" spellcheck="false" required>
     <p class="error" id="key-error" hidden>That key was refused. Check it and try again.</p>
-    <div class="actions">
-      <button class="ghost" type="button" id="key-cancel">Cancel</button>
-      <button class="primary" type="submit">Save key</button>
+    <div class="dialog-actions">
+      <button class="text-btn" type="button" id="key-cancel">Cancel</button>
+      <button class="primary-btn" type="submit">Save key</button>
     </div>
   </form>
 </dialog>
@@ -259,14 +266,16 @@ dialog .actions { display: flex; justify-content: end; gap: 0.75rem; margin-top:
 const $ = (id) => document.getElementById(id);
 const talk = $('talk'), form = $('ask'), box = $('question'), send = $('send');
 const keyDialog = $('key'), keyInput = $('key-input'), keyError = $('key-error');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let history = [];
 let pending = null; // the question waiting for a key
 
 const el = (tag, props = {}, ...kids) => {
   const node = Object.assign(document.createElement(tag), props);
-  node.append(...kids.filter((k) => k != null));
+  node.append(...kids.filter((k) => k != null && k !== false));
   return node;
 };
+const icon = (name) => el('i', { className: `ph ph-${name}`, ariaHidden: 'true' });
 
 // ---- Key -------------------------------------------------------------------
 function askForKey(refused) {
@@ -279,15 +288,18 @@ $('key-form').addEventListener('submit', () => {
   if (pending) { const q = pending; pending = null; ask(q); }
 });
 $('key-cancel').addEventListener('click', () => { pending = null; keyDialog.close(); });
+$('change-key').addEventListener('click', () => askForKey(false));
 
 // ---- Citations -------------------------------------------------------------
 // The same shape the server checks: "Book C:V" or "Book C:V-W", with an optional 1/2/3 or I/II/III.
 const REF = /(?:\b(?:[123]|I{1,3})\s+)?\b[A-Z][a-z]+(?:\s+of\s+[A-Z][a-z]+)?\s+\d+:\d+(?:\s*[-‐-―]\s*\d+)?/g;
-const bookKey = (b) => b.toLowerCase().replace(/^(1|i) /, 'i ').replace(/^(2|ii) /, 'ii ').replace(/^(3|iii) /, 'iii ').slice(0, 5);
+const bookKey = (b) => b.toLowerCase().replace(/\s+/g, ' ').replace(/^(1|i) /, 'i ').replace(/^(2|ii) /, 'ii ').replace(/^(3|iii) /, 'iii ').slice(0, 5);
 const parse = (ref) => {
   const m = ref.match(/^(.+?)\s+(\d+):(\d+)/);
   return m && { book: bookKey(m[1]), chapter: +m[2], verse: +m[3] };
 };
+const plainDash = (s) => s.replace(/\s*[‐-―]\s*/g, '-');
+const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Runs of consecutive verses in one chapter, so John 10:11-15 reads as one passage. */
 function group(verses) {
@@ -306,21 +318,38 @@ const findGroup = (groups, ref) => {
   return p && groups.find((g) => g.book === p.book && g.chapter === p.chapter && p.verse >= g.from && p.verse <= g.to);
 };
 
-/** Answer text as paragraphs, each citation a button that lights its verse in the margin. */
-function answerText(text, groups, ids) {
+function light(target) {
+  document.querySelectorAll('.lit').forEach((x) => x.classList.remove('lit'));
+  target.classList.add('lit');
+  if (target.tagName === 'DETAILS') target.open = true;
+  target.scrollIntoView({ block: 'nearest', behavior: reduceMotion.matches ? 'instant' : 'smooth' });
+}
+function chip(label, iconName, target) {
+  const b = el('button', { type: 'button', className: 'chip' }, icon(iconName), label);
+  b.setAttribute('aria-controls', target.id);
+  b.title = `Show ${label}`;
+  b.addEventListener('click', () => light(target));
+  return b;
+}
+
+/** Lamp's answer as paragraphs; verse references and book names become chips that point at their source. */
+function answerText(text, groups, passageOf, books) {
+  const titles = books.map((b) => b.title);
+  const pattern = new RegExp(REF.source + (titles.length ? `|\\((${titles.map(escape).join('|')})\\)` : ''), 'g');
   return text.split(/\n{2,}|\n(?=\S)/).filter((t) => t.trim()).map((para) => {
     const p = el('p');
+    // Brackets are for the checker, and a chip is its own frame: neither needs the model's punctuation around it.
+    const clean = para.replace(/\[([^\]]+)\]/g, '$1').replace(new RegExp(`\\(\\s*(${REF.source})\\s*\\)`, 'g'), '$1');
     let at = 0;
-    const clean = para.replace(/\[([^\]]+)\]/g, '$1'); // brackets are for the checker, not the reader
-    for (const m of clean.matchAll(REF)) {
+    for (const m of clean.matchAll(pattern)) {
       p.append(clean.slice(at, m.index));
-      const g = findGroup(groups, m[0]);
-      if (g) {
-        const b = el('button', { type: 'button', className: 'cite', textContent: m[0] });
-        b.setAttribute('aria-controls', ids.get(g));
-        b.addEventListener('click', () => light(ids.get(g)));
-        p.append(b);
-      } else p.append(m[0]);
+      if (m[1]) {
+        const book = books.find((b) => b.title === m[1]);
+        p.append(chip(m[1], 'book-open-text', book.node));
+      } else {
+        const g = findGroup(groups, m[0]);
+        p.append(g ? chip(plainDash(m[0]), 'book-open-text', passageOf.get(g)) : m[0]);
+      }
       at = m.index + m[0].length;
     }
     p.append(clean.slice(at));
@@ -328,67 +357,79 @@ function answerText(text, groups, ids) {
   });
 }
 
-function light(id) {
-  const target = document.getElementById(id);
-  document.querySelectorAll('.verse.lit').forEach((v) => v.classList.remove('lit'));
-  target.classList.add('lit');
-  target.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-  target.focus({ preventScroll: true });
-}
-
 // ---- Rendering -------------------------------------------------------------
 let count = 0;
-function render(section, reply) {
+function render(lamp, reply, seconds) {
   const n = ++count;
   const groups = group(reply.verses);
-  const ids = new Map(groups.map((g, i) => [g, `v${n}-${i}`]));
-  const page = el('div', { className: 'page' });
-  const reading = el('div', { className: 'reading' });
+  const passageOf = new Map(groups.map((g, i) => {
+    const name = g.from === g.to ? g.verses[0].ref : `${g.name}:${g.from}-${g.to}`;
+    const SHOWN = 4;
+    const text = el('p');
+    const write = (verses) => verses.forEach((v) => {
+      if (g.verses.length > 1) text.append(el('sup', { textContent: v.ref.split(':').pop() }));
+      text.append(v.text + ' ');
+    });
+    write(g.verses.slice(0, SHOWN));
+    const passage = el('div', { className: 'passage', id: `p${n}-${i}`, tabIndex: -1 }, el('h3', { textContent: name }), text);
+    if (g.verses.length > SHOWN + 1) {
+      const more = el('button', { type: 'button', className: 'more', textContent: `Show all ${g.verses.length} verses` });
+      more.addEventListener('click', () => { write(g.verses.slice(SHOWN)); more.remove(); });
+      passage.append(more);
+    } else write(g.verses.slice(SHOWN));
+    return [g, passage];
+  }));
+  const books = (reply.sources ?? []).map((s, i) => ({
+    title: s.book,
+    node: el('details', { className: 'book', id: `b${n}-${i}` },
+      el('summary', {}, icon('books'), el('span', { className: 'title', textContent: s.book }),
+        el('i', { className: 'ph ph-caret-down caret', ariaHidden: 'true' }),
+        el('span', { className: 'chapter', textContent: s.chapter || 'Excerpt' })),
+      el('blockquote', { textContent: s.text })),
+  }));
 
+  lamp.replaceChildren();
   if (reply.crisis) {
-    page.classList.add('help');
     const p = el('p');
-    let at = 0; // make the numbers tappable
+    let at = 0; // the numbers are tappable
     for (const m of reply.answer.matchAll(/116 123|988/g)) {
       p.append(reply.answer.slice(at, m.index), el('a', { href: `tel:${m[0].replace(' ', '')}`, textContent: m[0] }));
       at = m.index + m[0].length;
     }
     p.append(reply.answer.slice(at));
-    reading.append(el('div', { className: 'answer' }, p));
+    lamp.append(el('div', { className: 'help' }, p));
   } else {
-    reading.append(el('div', { className: 'answer' }, ...answerText(reply.answer, groups, ids)));
+    lamp.append(el('p', { className: 'status' }, icon('check'), `Answered in ${seconds}s`));
+    const answer = el('div', { className: 'answer' }, ...answerText(reply.answer, groups, passageOf, books));
+    lamp.append(answer);
+    // The model sometimes lists its verses without citing them in the text: give them a row of chips instead.
+    if (!answer.querySelector('.chip') && (groups.length || books.length)) {
+      lamp.append(el('div', { className: 'cited' },
+        ...groups.map((g) => chip(passageOf.get(g).querySelector('h3').textContent, 'book-open-text', passageOf.get(g))),
+        ...books.map((b) => chip(b.title, 'books', b.node))));
+    }
     if (!reply.covered) {
-      page.classList.add('uncovered');
-      reading.append(el('p', { className: 'hint', textContent: 'Try asking about a passage, a person in the Bible, or a topic your books cover.' }));
+      lamp.classList.add('muted');
+      lamp.append(el('p', { className: 'hint', textContent: 'Try asking about a passage, a person in the Bible, or a topic your books cover.' }));
+    } else {
+      const copy = el('button', { type: 'button', className: 'icon-btn', ariaLabel: 'Copy answer', title: 'Copy answer' }, icon('copy'));
+      copy.addEventListener('click', async () => {
+        await navigator.clipboard.writeText(reply.answer.replace(/\[([^\]]+)\]/g, '$1'));
+        copy.replaceChildren(icon('check'));
+        setTimeout(() => copy.replaceChildren(icon('copy')), 1500);
+      });
+      lamp.append(el('div', { className: 'actions' }, copy));
     }
   }
-  page.append(reading);
-
   if (groups.length) {
-    page.append(el('aside', { className: 'margin', ariaLabel: 'Verses cited' },
-      el('h3', { textContent: 'Verses cited, Berean Standard Bible' }),
-      ...groups.map((g) => {
-        const name = g.from === g.to ? g.verses[0].ref : `${g.name}:${g.from}–${g.to}`;
-        const body = el('p');
-        g.verses.forEach((v, i) => {
-          if (g.verses.length > 1) body.append(el('sup', { textContent: v.ref.split(':').pop() }));
-          body.append(v.text + (i < g.verses.length - 1 ? ' ' : ''));
-        });
-        return el('div', { className: 'verse', id: ids.get(g), tabIndex: -1 }, el('cite', { textContent: name }), body);
-      })));
+    lamp.append(el('section', { className: 'sources', ariaLabel: 'Scripture' },
+      el('h2', { textContent: 'Scripture, Berean Standard Bible' }),
+      el('div', { className: 'card' }, ...passageOf.values())));
   }
-
-  section.querySelector('.waiting, .failed')?.remove();
-  section.append(page);
-
-  if (reply.sources?.length) {
-    section.append(el('div', { className: 'books' },
-      el('h3', { textContent: 'From your library' }),
-      ...reply.sources.map((s) => el('details', { className: 'book' },
-        el('summary', {}, el('span', { className: 'spine', ariaHidden: 'true' }),
-          el('span', { className: 'title', textContent: s.book }),
-          el('span', { className: 'chapter', textContent: s.chapter || 'Excerpt' })),
-        el('blockquote', { textContent: s.text })))));
+  if (books.length) {
+    lamp.append(el('section', { className: 'sources books', ariaLabel: 'From your books' },
+      el('h2', { textContent: 'From your books' }),
+      el('div', { className: 'card' }, ...books.map((b) => b.node))));
   }
 }
 
@@ -397,14 +438,17 @@ async function ask(question) {
   const key = localStorage.getItem('holy-key');
   if (!key) { pending = question; return askForKey(false); }
 
-  $('empty')?.remove();
-  const section = el('section', { className: 'exchange' },
-    el('h2', { className: 'question', textContent: question }),
-    el('p', { className: 'waiting', textContent: 'Reading the Scriptures and your books…' }));
-  talk.append(section);
-  section.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  $('welcome')?.remove();
+  $('starters')?.remove();
+  const secs = el('span', { className: 'secs', textContent: '0s' });
+  const lamp = el('div', { className: 'lamp' },
+    el('p', { className: 'status working', role: 'status' }, el('span', { className: 'label', textContent: 'Searching the Bible and your books' }), secs));
+  const turn = el('article', { className: 'turn' }, el('div', { className: 'you' }, el('p', { className: 'bubble', textContent: question })), lamp);
+  talk.append(turn);
+  turn.scrollIntoView({ block: 'start', behavior: reduceMotion.matches ? 'instant' : 'smooth' });
   send.disabled = true;
-  document.body.classList.add('thinking');
+  const started = Date.now();
+  const tick = setInterval(() => { secs.textContent = `${Math.round((Date.now() - started) / 1000)}s`; }, 1000);
 
   const messages = [...history, { role: 'user', content: question }].slice(-6);
   try {
@@ -414,23 +458,22 @@ async function ask(question) {
       body: JSON.stringify({ messages }),
     });
     if (res.status === 401) {
-      section.remove();
+      turn.remove();
       pending = question;
       return askForKey(true);
     }
     const reply = await res.json();
     if (!res.ok) throw new Error(reply.error?.message ?? `Lamp answered ${res.status}`);
-    render(section, reply);
+    render(lamp, reply, Math.round((Date.now() - started) / 1000));
     history = [...messages, { role: 'assistant', content: reply.answer }];
   } catch {
-    section.querySelector('.waiting')?.remove();
-    const again = el('button', { type: 'button', className: 'ghost', textContent: 'Ask again' });
-    again.addEventListener('click', () => { section.remove(); ask(question); });
-    section.append(el('p', { className: 'failed' },
-      'Lamp couldn’t answer. Check that Holy AI and Ollama are running, then ask again.', again));
+    const again = el('button', { type: 'button', className: 'text-btn' }, 'Try again');
+    again.addEventListener('click', () => { turn.remove(); ask(question); });
+    lamp.replaceChildren(el('p', { className: 'failed' }, icon('warning-circle'),
+      'Lamp couldn’t answer. Check that Holy AI and Ollama are running, then try again.', again));
   } finally {
+    clearInterval(tick);
     send.disabled = false;
-    document.body.classList.remove('thinking');
   }
 }
 

@@ -305,3 +305,9 @@ test('a book label put in the verse list still counts as a book', async () => {
   assert.deepEqual(r.sources, [excerpts[0]]);
   assert.deepEqual(r.verses, [found[0]]);
 });
+
+test('field lists and markdown typed into the answer are removed', async () => {
+  const typed = 'Stay close to **Him** [John 15:4].\n\n**verses**: John 15:4\n\n**books**: none.';
+  const r = await ask(model({ covered: true, answer: typed, verses: ['John 15:4'], books: [] }));
+  assert.equal(r.answer, 'Stay close to Him [John 15:4].');
+});
