@@ -33,7 +33,7 @@ Answer 17/28, bubble 16/24, heading 28/36 at 500, labels 13/20 at 600, captions 
 Chips 6px; icon buttons 10px; cards 16px; bubbles 18px; composer 24px; send button and starter questions fully round.
 
 ## States
-- At the daily limit, the composer gives way to a card of the same shape saying why and when questions come back. Guests also see Google's sign-in button there.
+- At the daily limit, a card above the composer says why and when questions come back; guests also see Google's sign-in button there. The composer stays: a message asking for help is answered at any limit, so the page never hides the way to send one.
 - Deleting a chat asks first, in a dialog shaped like Perplexity's sign-in card.
 
 ## Don't

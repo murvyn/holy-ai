@@ -147,3 +147,12 @@ test('the page is served with a chat in the URL', async () => {
   assert.equal(res.status, 200);
   assert.match(await res.text(), /<title>Lamp<\/title>/);
 });
+
+test('a request that throws answers 500 and the server keeps running', async (t) => {
+  const s = createServer(cfg('http://127.0.0.1:1/v1'), undefined, async () => { throw new Error('boom'); });
+  await new Promise<void>((r) => s.listen(0, r));
+  t.after(() => s.close());
+  const at = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
+  assert.equal((await fetch(`${at}/api/anything`)).status, 500);
+  assert.equal((await fetch(`${at}/health`)).status, 200);
+});

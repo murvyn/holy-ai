@@ -228,8 +228,8 @@ dialog p { margin: 0 0 1rem; color: var(--ink-2); font-size: 0.9375rem; }
 .link-btn:hover { background: var(--tint); color: var(--ink); }
 .scrim { display: none; }
 
-/* At the limit the composer gives way to why, and when it comes back */
-.limit { width: var(--col); margin: 0 auto; padding: 1.125rem 1.25rem; background: var(--surface); border: 1px solid var(--hairline); border-radius: 16px; box-shadow: var(--shadow-composer); }
+/* At the limit a card above the composer says why and when; the composer stays, because a message asking for help is always answered */
+.limit { width: var(--col); margin: 0 auto 0.75rem; padding: 1.125rem 1.25rem; background: var(--surface); border: 1px solid var(--hairline); border-radius: 16px; box-shadow: var(--shadow-composer); }
 .limit p { margin: 0; font-size: 1rem; line-height: 1.5rem; }
 .limit .signin-slot { margin-top: 0.875rem; }
 .dock:has(#limit:not([hidden])) .starters { display: none; } /* they would only hit the limit */
@@ -285,6 +285,7 @@ dialog p { margin: 0 0 1rem; color: var(--ink-2); font-size: 0.9375rem; }
   <main id="talk" aria-live="polite"></main>
 
   <div class="dock" id="dock">
+    <div class="limit" id="limit" role="status" hidden></div>
     <form class="composer" id="ask">
       <label for="question" class="visually-hidden">Your question</label>
       <textarea id="question" name="question" rows="1" maxlength="4000" placeholder="Ask about a passage, a person or a topic…" autocomplete="off" required></textarea>
@@ -293,7 +294,6 @@ dialog p { margin: 0 0 1rem; color: var(--ink-2); font-size: 0.9375rem; }
         <button class="send" type="submit" id="send" aria-label="Ask"><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
       </div>
     </form>
-    <div class="limit" id="limit" role="status" hidden></div>
     <p class="note">Lamp answers only from the Bible and your books. Check the verses it shows.</p>
   </div>
 </div>
@@ -318,6 +318,7 @@ const STARTERS = ['How do I stop worrying?', 'How do I have a quiet time with Go
 let me = null;      // GET /api/me: guest or member, usage, sign-in settings
 let threads = [];   // GET /api/threads
 let current = null; // the open chat's id, also in the URL as ?c=
+let view = 0;       // bumped whenever another chat (or a new one) is opened
 
 const el = (tag, props = {}, ...kids) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -599,13 +600,12 @@ async function signOut() {
 
 // ---- Limits ------------------------------------------------------------------
 let limitTimer;
-/** Show why the composer is gone and when it comes back; hide it again once questions are left. */
+/** Show why questions are paused and when they come back; hide it again once questions are left. */
 function updateLimit(hit) {
   const panel = $('limit');
   const u = me.usage;
   const at = hit ?? (u.used >= u.limit ? { limit: u.limit, resetAt: u.resetAt, signIn: me.kind === 'guest' } : null);
-  form.hidden = Boolean(at);
-  panel.hidden = !at;
+  panel.hidden = !at; // the composer stays: help for someone in crisis never waits on a limit
   clearTimeout(limitTimer);
   if (!at) return;
   const shared = at.limit !== u.limit; // the cap for everyone on this connection, not this browser's own
@@ -628,10 +628,10 @@ function showWelcome() {
   if (!$('starters')) {
     const list = el('ul', { className: 'starters', id: 'starters' }, ...STARTERS.map((q) => {
       const b = el('button', { type: 'button', textContent: q });
-      b.addEventListener('click', () => ask(q));
+      b.addEventListener('click', () => { if (!send.disabled) ask(q); }); // one question at a time
       return el('li', {}, b);
     }));
-    $('limit').after(list);
+    form.after(list);
   }
 }
 function clearWelcome() {
@@ -640,6 +640,7 @@ function clearWelcome() {
 }
 
 function newChat(push) {
+  view++;
   current = null;
   talk.replaceChildren();
   showWelcome();
@@ -662,6 +663,7 @@ async function openThread(id, push) {
     if (location.search) history.replaceState(null, '', '/'); // a deleted or someone else's chat
     return newChat(false);
   }
+  view++;
   current = id;
   if (push) history.pushState({ c: id }, '', `/?c=${encodeURIComponent(id)}`);
   clearWelcome();
@@ -680,6 +682,8 @@ async function openThread(id, push) {
 }
 
 async function ask(question) {
+  const asked = current; // the chat this question belongs to, even if the person opens another meanwhile
+  const from = view;
   clearWelcome();
   const turn = makeTurn(question);
   const secs = el('span', { className: 'secs', textContent: '0s' });
@@ -690,20 +694,23 @@ async function ask(question) {
   const started = Date.now();
   const tick = setInterval(() => { secs.textContent = `${Math.round((Date.now() - started) / 1000)}s`; }, 1000);
   try {
-    const r = await api('POST', '/api/chat', { question, threadId: current ?? undefined });
+    const r = await api('POST', '/api/chat', { question, threadId: asked ?? undefined });
     if (r.status === 429) {
       turn.node.remove();
       box.value = question; // kept for when questions come back
       if (!talk.children.length) showWelcome();
-      return updateLimit(r.data);
+      updateLimit(r.data);
+      return box.focus();
     }
     if (!r.ok) throw new Error(r.data?.error?.message);
     render(turn.lamp, r.data.reply, Math.round((Date.now() - started) / 1000));
-    if (!current) {
-      history.pushState({ c: r.data.threadId }, '', `/?c=${encodeURIComponent(r.data.threadId)}`);
-      document.title = `${question.replace(/\s+/g, ' ').slice(0, 80)} - Lamp`;
+    if (view === from) { // still looking at the chat this was asked in
+      if (!asked) {
+        history.pushState({ c: r.data.threadId }, '', `/?c=${encodeURIComponent(r.data.threadId)}`);
+        document.title = `${question.replace(/\s+/g, ' ').slice(0, 80)} - Lamp`;
+      }
+      current = r.data.threadId;
     }
-    current = r.data.threadId;
     me.usage = r.data.usage;
     renderAccount();
     updateLimit();

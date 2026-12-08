@@ -51,7 +51,17 @@ export function createServer(
   /** Lamp's cookie routes (`/api`, `/internal`); answers false for anything else. */
   lamp?: (req: http.IncomingMessage, res: http.ServerResponse) => Promise<boolean>,
 ): http.Server {
-  return http.createServer(async (req, res) => {
+  // One boundary for every request: a client that hangs up mid-body, a broken URL or any other
+  // throw answers 500 (or drops the connection if the answer had started), never the process.
+  return http.createServer((req, res) => {
+    handle(req, res).catch((e) => {
+      console.error('Request failed:', e);
+      if (res.headersSent || res.destroyed) return void res.destroy();
+      try { send(res, 500, 'Something went wrong'); } catch { res.destroy(); }
+    });
+  });
+
+  async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     if (req.method === 'GET' && req.url === '/health') return send(res, 200);
     if (req.method === 'GET' && (req.url === '/' || req.url?.startsWith('/?'))) {
       // Read on every request, so edits show up on reload. The page holds no secrets; `?c=` picks the open chat.
@@ -117,5 +127,5 @@ export function createServer(
     res.writeHead(up.status, { 'content-type': up.headers.get('content-type') ?? 'application/json' });
     if (!up.body) return res.end();
     Readable.fromWeb(up.body as any).on('error', () => res.destroy()).pipe(res);
-  });
+  }
 }

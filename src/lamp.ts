@@ -170,7 +170,8 @@ export function lampRoutes(cfg: LampConfig) {
         if (!threadId) store.deleteEmptyThread(id);
         return send(res, 503, 'Lamp could not answer just now');
       }
-      store.addMessage(id, 'assistant', reply.answer, reply, now());
+      // The chat (or the whole account) may have been deleted while the model worked: answer, but keep nothing.
+      if (store.threadExists(id)) store.addMessage(id, 'assistant', reply.answer, reply, now());
       json(res, 200, { threadId: id, reply, usage: usageOf(s) });
     } finally {
       busy.delete(s.id);
@@ -211,11 +212,14 @@ export function lampRoutes(cfg: LampConfig) {
   }
 
   /** Quiet Time deleted an account: its Lamp sessions, chats and usage go too. */
-  function forgetUser(req: IncomingMessage, res: ServerResponse, userId: string) {
+  function forgetUser(req: IncomingMessage, res: ServerResponse, rawId: string) {
     req.resume();
     const auth = req.headers.authorization ?? '';
     const given = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+    // The key comes first: nothing about the request is looked at for a caller without it.
     if (!given || !timingSafeEqual(digest(given), digest(cfg.internalKey))) return send(res, 401, 'Wrong or missing key');
+    let userId: string;
+    try { userId = decodeURIComponent(rawId); } catch { return send(res, 400, 'Malformed user id'); }
     store.deleteUser(userId);
     res.writeHead(204);
     res.end();
@@ -225,7 +229,7 @@ export function lampRoutes(cfg: LampConfig) {
     const path = new URL(req.url ?? '/', 'http://lamp').pathname;
     if (!path.startsWith('/api/') && !path.startsWith('/internal/')) return false;
     const user = path.match(/^\/internal\/users\/([^/]+)$/);
-    if (req.method === 'DELETE' && user) return forgetUser(req, res, decodeURIComponent(user[1])), true;
+    if (req.method === 'DELETE' && user) return forgetUser(req, res, user[1]), true;
     if (path.startsWith('/api/')) {
       // Cookie routes: a cross-site form can't send JSON, and SameSite=Lax keeps the cookie off cross-site fetches.
       if (req.method !== 'GET' && !String(req.headers['content-type'] ?? '').startsWith('application/json')) {
@@ -236,7 +240,12 @@ export function lampRoutes(cfg: LampConfig) {
       const s = sessionOf(req, res);
       const owner = ownerOf(s);
       const thread = path.match(/^\/api\/threads\/([^/]+)$/)?.[1];
-      if (req.method === 'GET' && path === '/api/me') return json(res, 200, me(s)), true;
+      if (req.method === 'GET' && path === '/api/me') {
+        // The page asks this once per visit: send the cookie again, so it lasts 90 days from the last visit.
+        const token = cookieOf(req);
+        if (token && !res.hasHeader('set-cookie')) setCookie(req, res, token);
+        return json(res, 200, me(s)), true;
+      }
       if (req.method === 'POST' && path === '/api/chat') return await ask(req, res, s), true;
       if (req.method === 'GET' && path === '/api/threads') return json(res, 200, { threads: store.listThreads(owner, 100) }), true;
       if (req.method === 'GET' && thread) {

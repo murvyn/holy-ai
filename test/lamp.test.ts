@@ -68,7 +68,20 @@ test('a new visitor gets a guest cookie', async (t) => {
   const first = await b.go('GET', '/api/me');
   assert.match(first.setCookie ?? '', COOKIE);
   assert.deepEqual(first.body, { kind: 'guest', name: null, usage: { used: 0, limit: 5, resetAt: null }, memberLimit: 30, googleClientId: null });
-  assert.equal((await b.go('GET', '/api/me')).setCookie, null);
+  const cookie = b.cookie;
+  await b.go('GET', '/api/me');
+  assert.equal(b.cookie, cookie, 'the same session on the next visit');
+});
+
+test('an active session keeps its cookie fresh', async (t) => {
+  const { base, tick } = await lamp(t);
+  const b = browser(base);
+  await b.go('GET', '/api/me');
+  const first = b.cookie;
+  tick(2 * DAY);
+  const later = await b.go('GET', '/api/me');
+  assert.match(later.setCookie ?? '', COOKIE, 'sent again with a fresh 90 days');
+  assert.equal(b.cookie, first, 'the same session');
 });
 
 test('a forged cookie becomes a fresh guest', async (t) => {
@@ -330,4 +343,56 @@ test('qtIdentify sends the contract request', async (t) => {
   assert.deepEqual(seen[0], { method: 'POST', url: '/internal/identify', auth: 'Bearer secret', body: { provider: 'google', identityToken: 'good' } });
   await assert.rejects(identify('bad'), SignInRefused);
   await assert.rejects(qtIdentify('http://127.0.0.1:1', 'secret')('good'), (e) => !(e instanceof SignInRefused));
+});
+
+test('a malformed user id on /internal is refused without a crash', async (t) => {
+  const { base } = await lamp(t);
+  assert.equal((await fetch(`${base}/internal/users/%C3%28`, { method: 'DELETE' })).status, 401);
+  assert.equal((await fetch(`${base}/internal/users/%C3%28`, { method: 'DELETE', headers: { authorization: 'Bearer k' } })).status, 400);
+  assert.equal((await fetch(`${base}/api/me`)).status, 200);
+});
+
+test('a chat deleted while its answer runs still gets the answer, unsaved', async (t) => {
+  let release = () => {};
+  let entered = () => {};
+  const gate = new Promise<void>((r) => { release = r; });
+  const inside = new Promise<void>((r) => { entered = r; });
+  const { base, cfg } = await lamp(t, {
+    chat: async () => { entered(); await gate; return { answer: 'Late [John 15:4].', verses: [], sources: [], covered: true, crisis: false }; },
+  });
+  const b = browser(base);
+  await b.go('GET', '/api/me');
+  const pending = b.ask('doomed');
+  await inside;
+  const [thread] = cfg.store.listThreads(b.owner(), 10);
+  assert.equal((await b.go('DELETE', `/api/threads/${thread.id}`)).status, 204);
+  release();
+  const res = await pending;
+  assert.equal(res.status, 200);
+  assert.equal(res.body.reply.answer, 'Late [John 15:4].');
+  assert.deepEqual(cfg.store.listThreads(b.owner(), 10), []);
+  assert.equal((await b.go('GET', '/api/me')).status, 200);
+});
+
+test('a client that hangs up mid-body or sends a broken URL does not crash Lamp', async (t) => {
+  const { base } = await lamp(t);
+  const problems: unknown[] = [];
+  const onProblem = (e: unknown) => void problems.push(e);
+  process.on('unhandledRejection', onProblem);
+  t.after(() => process.off('unhandledRejection', onProblem));
+  const { connect } = await import('node:net');
+  const raw = (text: string, hangUp: boolean) => new Promise<void>((resolve) => {
+    const sock = connect(Number(new URL(base).port), '127.0.0.1', () => {
+      sock.write(text);
+      if (hangUp) setTimeout(() => sock.destroy(), 30);
+    });
+    sock.on('data', () => sock.destroy());
+    sock.on('close', () => resolve());
+    sock.on('error', () => resolve());
+  });
+  await raw('POST /api/chat HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{"quest', true);
+  await raw('GET http://[ HTTP/1.1\r\nHost: x\r\n\r\n', false);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual(problems.map(String), []);
+  assert.equal((await fetch(`${base}/api/me`)).status, 200);
 });

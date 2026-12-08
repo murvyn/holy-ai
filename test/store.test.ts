@@ -123,3 +123,11 @@ test('deleteEmptyThread deletes only a thread with no messages', () => {
   s.deleteEmptyThread(full);
   assert.deepEqual(s.listThreads('guest:g', 10).map((x) => x.id), [full]);
 });
+
+test('threadExists answers for any owner', () => {
+  const s = fresh();
+  const t = s.createThread('guest:g', 'Q', T);
+  assert.equal(s.threadExists(t), true);
+  s.deleteThread('guest:g', t);
+  assert.equal(s.threadExists(t), false);
+});
