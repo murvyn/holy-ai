@@ -7,6 +7,8 @@ A chat that answers from the Bible and the user's books. Built from real referen
 - **Kombai gallery, "AI chat reasoning response"**: answer as plain text, question in a tinted bubble on the right, a quiet "Worked for 12s" line, sources as small inline chips.
 - **Kombai gallery, Skervald** (live preview, measured): white composer, 28px radius, 1px ink hairline at 10%, layered soft shadow, tools row inside.
 
+- **Perplexity's left rail** (same analysis): a 280px rail on the canvas with a hairline divider, 32px items at 6px radius, the open item tinted. On phones it is a drawer behind a menu button.
+
 ## The one rule
 Quoted sources (verses, book excerpts) are set in **Source Serif 4**. Everything Lamp writes, and every control, is set in **Hanken Grotesk**. The reader can always tell God's word and the books from the AI's words.
 
@@ -29,6 +31,10 @@ Answer 17/28, bubble 16/24, heading 28/36 at 500, labels 13/20 at 600, captions 
 
 ## Shape
 Chips 6px; icon buttons 10px; cards 16px; bubbles 18px; composer 24px; send button and starter questions fully round.
+
+## States
+- At the daily limit, the composer gives way to a card of the same shape saying why and when questions come back. Guests also see Google's sign-in button there.
+- Deleting a chat asks first, in a dialog shaped like Perplexity's sign-in card.
 
 ## Don't
 No glow, no gradients, no serif in controls, no second accent, no decorative dots, no dead controls.

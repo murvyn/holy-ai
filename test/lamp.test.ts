@@ -67,7 +67,7 @@ test('a new visitor gets a guest cookie', async (t) => {
   const b = browser(base);
   const first = await b.go('GET', '/api/me');
   assert.match(first.setCookie ?? '', COOKIE);
-  assert.deepEqual(first.body, { kind: 'guest', name: null, usage: { used: 0, limit: 5, resetAt: null }, googleClientId: null });
+  assert.deepEqual(first.body, { kind: 'guest', name: null, usage: { used: 0, limit: 5, resetAt: null }, memberLimit: 30, googleClientId: null });
   assert.equal((await b.go('GET', '/api/me')).setCookie, null);
 });
 
@@ -227,7 +227,7 @@ test("signing in keeps the guest's chats and usage", async (t) => {
   const res = await b.go('POST', '/api/auth/google', { credential: 'good' });
   assert.equal(res.status, 200);
   assert.match(res.setCookie ?? '', COOKIE);
-  assert.deepEqual(res.body, { kind: 'member', name: 'Ama', usage: { used: 2, limit: 30, resetAt: T0 + DAY }, googleClientId: 'gid' });
+  assert.deepEqual(res.body, { kind: 'member', name: 'Ama', usage: { used: 2, limit: 30, resetAt: T0 + DAY }, memberLimit: 30, googleClientId: 'gid' });
   assert.equal((await b.go('GET', '/api/threads')).body.threads.length, 2);
 
   const old = browser(base);

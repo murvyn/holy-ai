@@ -53,8 +53,8 @@ export function createServer(
 ): http.Server {
   return http.createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/health') return send(res, 200);
-    if (req.method === 'GET' && req.url === '/') {
-      // Read on every request, so edits show up on reload. The page holds no secrets: it asks for the key.
+    if (req.method === 'GET' && (req.url === '/' || req.url?.startsWith('/?'))) {
+      // Read on every request, so edits show up on reload. The page holds no secrets; `?c=` picks the open chat.
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(await readFile(join(import.meta.dirname, '..', 'web', 'index.html')));
     }

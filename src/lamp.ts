@@ -113,6 +113,7 @@ export function lampRoutes(cfg: LampConfig) {
     kind: s.userId ? 'member' : 'guest',
     name: s.name,
     usage: usageOf(s),
+    memberLimit: cfg.limits.member, // what signing in would give a guest
     googleClientId: cfg.identify ? cfg.googleClientId ?? null : null,
   });
 

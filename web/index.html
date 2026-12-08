@@ -44,9 +44,15 @@
 }
 * { box-sizing: border-box; }
 html { scroll-padding-bottom: 12rem; }
-body { margin: 0; min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; }
+body { margin: 0; min-height: 100dvh; display: grid; grid-template-columns: 17.5rem minmax(0, 1fr); }
+/* The chat column: top bar (phones only), conversation, composer. */
+.app { display: grid; grid-template-rows: auto 1fr auto; min-width: 0; min-height: 100dvh; }
 /* Empty page: the question and the box sit together in the middle, as in Perplexity and ChatGPT. */
-body:has(#welcome) { grid-template-rows: auto 1fr auto 1fr; }
+.app:has(#welcome) { grid-template-rows: auto 1fr auto 1fr; }
+/* Rows are pinned: the bar is hidden on desktop, and a hidden item would shift the rest up a row. */
+.bar { grid-row: 1; }
+.app > main { grid-row: 2; }
+.dock { grid-row: 3; }
 button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -54,7 +60,7 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 .skip:focus { top: 0.75rem; }
 
 /* Top bar */
-.bar { display: flex; align-items: center; justify-content: space-between; height: 56px; padding: 0 1rem; }
+.bar { display: none; align-items: center; justify-content: space-between; height: 56px; padding: 0 1rem; }
 .brand { font: 600 1.0625rem/1 var(--sans); letter-spacing: -0.01em; color: var(--ink); text-decoration: none; padding: 0.5rem; border-radius: 10px; }
 .bar-actions { display: flex; gap: 0.25rem; }
 .icon-btn {
@@ -67,9 +73,9 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 
 /* Empty state */
 main { padding-bottom: 1.5rem; }
-body:has(#welcome) main { padding-bottom: 0; }
+.app:has(#welcome) main { padding-bottom: 0; }
 .welcome { width: var(--col); margin: 0 auto; align-self: end; }
-body:has(#welcome) main { display: grid; align-content: end; }
+.app:has(#welcome) main { display: grid; align-content: end; }
 .welcome h1 { margin: 0 0 1.5rem; font: 500 1.75rem/2.25rem var(--sans); letter-spacing: -0.015em; text-wrap: balance; }
 .starters { list-style: none; width: var(--col); margin: 1rem auto 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .starters button {
@@ -82,6 +88,7 @@ body:has(#welcome) main { display: grid; align-content: end; }
 
 /* A turn: your question, then Lamp's answer */
 .turn { width: var(--col); margin: 0 auto; padding: 1.5rem 0 0.5rem; animation: rise 320ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.turn.settled { animation: none; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 .you { display: flex; justify-content: flex-end; margin-bottom: 1.25rem; }
 .bubble { max-width: min(80%, 34rem); margin: 0; padding: 0.625rem 1rem; border-radius: 18px; background: var(--bubble); font-size: 1rem; line-height: 1.5rem; overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -155,7 +162,7 @@ body:has(#welcome) main { display: grid; align-content: end; }
 
 /* Composer, after Skervald */
 .dock { padding: 0 0 calc(0.75rem + env(safe-area-inset-bottom)); }
-body:not(:has(#welcome)) .dock { position: sticky; bottom: 0; z-index: 2; padding-top: 1.5rem; background: linear-gradient(to top, var(--canvas) 70%, transparent); }
+.app:not(:has(#welcome)) .dock { position: sticky; bottom: 0; z-index: 2; padding-top: 1.5rem; background: linear-gradient(to top, var(--canvas) 70%, transparent); }
 .composer {
   width: var(--col); margin: 0 auto; padding: 0.875rem 0.75rem 0.625rem 1.125rem;
   background: var(--surface); border: 1px solid var(--hairline); border-radius: 24px; box-shadow: var(--shadow-composer);
@@ -179,10 +186,10 @@ body:not(:has(#welcome)) .dock { position: sticky; bottom: 0; z-index: 2; paddin
 .send:hover { opacity: 0.88; }
 .send:active { transform: scale(0.96); }
 .send:disabled { opacity: 0.35; cursor: progress; }
-body:has(#welcome) .note { margin-top: 1.5rem; }
+.app:has(#welcome) .note { margin-top: 1.5rem; }
 .note { width: var(--col); margin: 0.5rem auto 0; color: var(--ink-3); font-size: 0.75rem; line-height: 1rem; text-align: center; }
 
-/* Key dialog, after Perplexity's sign-in card */
+/* Dialogs, after Perplexity's sign-in card */
 dialog {
   width: min(24rem, calc(100% - 2rem)); padding: 1.5rem; border: 1px solid var(--hairline); border-radius: 16px;
   background: var(--surface); color: var(--ink); box-shadow: var(--shadow-composer);
@@ -190,17 +197,56 @@ dialog {
 dialog::backdrop { background: rgb(17 21 22 / 0.4); }
 dialog h2 { margin: 0 0 0.375rem; font: 600 1.125rem/1.5rem var(--sans); }
 dialog p { margin: 0 0 1rem; color: var(--ink-2); font-size: 0.9375rem; }
-dialog code { font-size: 0.875em; color: var(--ink); }
-dialog label { display: block; margin-bottom: 0.375rem; font-size: 0.8125rem; font-weight: 600; color: var(--ink-2); }
-dialog input {
-  width: 100%; height: 40px; padding: 0 0.75rem; border: 1px solid var(--hairline); border-radius: 10px;
-  background: var(--canvas); color: var(--ink); font: 0.9375rem ui-monospace, monospace;
-}
-dialog input:focus-visible { outline-offset: 0; }
-.error { margin: 0.5rem 0 0; color: var(--alarm); font-size: 0.875rem; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1.25rem; }
 .primary-btn { border: 0; border-radius: 10px; padding: 0.5rem 1rem; background: var(--primary); color: var(--on-primary); font-weight: 600; }
 .primary-btn:hover { opacity: 0.9; }
+.danger-btn { border: 0; border-radius: 10px; padding: 0.5rem 1rem; background: var(--alarm); color: light-dark(#fff, #111516); font-weight: 600; }
+.danger-btn:hover { opacity: 0.9; }
+
+/* The rail: your chats, after Perplexity's 280px left rail */
+.rail { position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; border-right: 1px solid var(--hairline); background: var(--canvas); }
+.rail-top { display: flex; align-items: center; justify-content: space-between; height: 56px; padding: 0 0.625rem 0 0.75rem; flex: none; }
+.threads { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0 0.5rem 1rem; }
+.threads h2 { margin: 1rem 0.5rem 0.25rem; font: 500 0.75rem/1rem var(--sans); color: var(--ink-3); }
+.empty-list { margin: 1rem 0.5rem; color: var(--ink-3); font-size: 0.875rem; }
+.item { display: flex; align-items: center; height: 32px; border-radius: 6px; }
+.item:hover, .item:focus-within { background: var(--tint); }
+.item.current { background: var(--tint-strong); }
+.item a { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; padding: 0 0.5rem; border-radius: 6px; color: var(--ink); text-decoration: none; font-size: 0.875rem; }
+.item a span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.item .icon-btn { width: 28px; height: 28px; margin-right: 2px; font-size: 1rem; color: var(--ink-3); opacity: 0; }
+.item:hover .icon-btn, .item:focus-within .icon-btn, .item.current .icon-btn { opacity: 1; }
+@media (hover: none) { .item .icon-btn { opacity: 1; } }
+.rail-foot { flex: none; display: grid; gap: 0.625rem; padding: 0.875rem 1rem calc(1rem + env(safe-area-inset-bottom)); border-top: 1px solid var(--hairline); }
+.usage { margin: 0; color: var(--ink-2); font-size: 0.8125rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.signin-note { margin: 0; color: var(--ink-3); font-size: 0.8125rem; line-height: 1.25rem; }
+.signin-slot { min-height: 44px; }
+.signin-error { margin: 0; color: var(--alarm); font-size: 0.8125rem; }
+.who { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.who .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 0.875rem; font-weight: 600; }
+.link-btn { flex: none; border: 0; border-radius: 6px; padding: 0.25rem 0.5rem; background: none; color: var(--ink-2); font-size: 0.8125rem; font-weight: 500; }
+.link-btn:hover { background: var(--tint); color: var(--ink); }
+.scrim { display: none; }
+
+/* At the limit the composer gives way to why, and when it comes back */
+.limit { width: var(--col); margin: 0 auto; padding: 1.125rem 1.25rem; background: var(--surface); border: 1px solid var(--hairline); border-radius: 16px; box-shadow: var(--shadow-composer); }
+.limit p { margin: 0; font-size: 1rem; line-height: 1.5rem; }
+.limit .signin-slot { margin-top: 0.875rem; }
+.dock:has(#limit:not([hidden])) .starters { display: none; } /* they would only hit the limit */
+
+@media (max-width: 52rem) {
+  body { grid-template-columns: minmax(0, 1fr); }
+  .bar { display: flex; }
+  /* The rail becomes a drawer behind the menu button. */
+  .rail {
+    position: fixed; inset: 0 auto 0 0; z-index: 4; width: min(20rem, 85vw); height: auto;
+    transform: translateX(-100%); visibility: hidden; box-shadow: var(--shadow-composer);
+    transition: transform 200ms ease, visibility 0s linear 200ms;
+  }
+  body.drawer .rail { transform: none; visibility: visible; transition: transform 200ms ease; }
+  .scrim { display: block; position: fixed; inset: 0; z-index: 3; border: 0; background: light-dark(rgb(17 21 22 / 0.35), rgb(0 0 0 / 0.6)); }
+  .scrim[hidden] { display: none; }
+}
 
 @media (max-width: 40rem) {
   .welcome h1 { font-size: 1.5rem; line-height: 2rem; }
@@ -216,48 +262,49 @@ dialog input:focus-visible { outline-offset: 0; }
 </head>
 <body>
 <a class="skip" href="#question">Skip to the question box</a>
-<header class="bar">
-  <a class="brand" href="/" translate="no">Lamp</a>
-  <div class="bar-actions">
-    <button class="icon-btn" type="button" id="new" aria-label="New conversation" title="New conversation"><i class="ph ph-note-pencil" aria-hidden="true"></i></button>
-    <button class="icon-btn" type="button" id="change-key" aria-label="Change key" title="Change key"><i class="ph ph-key" aria-hidden="true"></i></button>
+<aside class="rail" id="rail" aria-label="Your chats">
+  <div class="rail-top">
+    <a class="brand" href="/" translate="no">Lamp</a>
+    <button class="icon-btn" type="button" id="new" aria-label="New chat" title="New chat"><i class="ph ph-note-pencil" aria-hidden="true"></i></button>
   </div>
-</header>
+  <nav class="threads" id="threads" aria-label="Chats"></nav>
+  <div class="rail-foot">
+    <p class="usage" id="usage" aria-live="polite"></p>
+    <div id="account"></div>
+  </div>
+</aside>
+<button class="scrim" id="scrim" type="button" aria-label="Close your chats" hidden></button>
 
-<main id="talk" aria-live="polite">
-  <section class="welcome" id="welcome">
-    <h1>Ask anything about the Bible</h1>
-  </section>
-</main>
+<div class="app" id="app">
+  <header class="bar">
+    <button class="icon-btn" type="button" id="menu" aria-label="Open your chats" aria-controls="rail" aria-expanded="false"><i class="ph ph-list" aria-hidden="true"></i></button>
+    <a class="brand" href="/" translate="no">Lamp</a>
+    <button class="icon-btn" type="button" id="new-top" aria-label="New chat" title="New chat"><i class="ph ph-note-pencil" aria-hidden="true"></i></button>
+  </header>
 
-<div class="dock">
-  <form class="composer" id="ask">
-    <label for="question" class="visually-hidden">Your question</label>
-    <textarea id="question" name="question" rows="1" maxlength="4000" placeholder="Ask about a passage, a person or a topic…" autocomplete="off" required></textarea>
-    <div class="tools">
-      <span class="version">Berean Standard Bible and your books</span>
-      <button class="send" type="submit" id="send" aria-label="Ask"><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
-    </div>
-  </form>
-  <ul class="starters" id="starters">
-    <li><button type="button">How do I stop worrying?</button></li>
-    <li><button type="button">How do I have a quiet time with God?</button></li>
-    <li><button type="button">What was David’s greatest failure?</button></li>
-    <li><button type="button">Why is loyalty important in a church?</button></li>
-  </ul>
-  <p class="note">Lamp answers only from the Bible and your books. Check the verses it shows.</p>
+  <main id="talk" aria-live="polite"></main>
+
+  <div class="dock" id="dock">
+    <form class="composer" id="ask">
+      <label for="question" class="visually-hidden">Your question</label>
+      <textarea id="question" name="question" rows="1" maxlength="4000" placeholder="Ask about a passage, a person or a topic…" autocomplete="off" required></textarea>
+      <div class="tools">
+        <span class="version">Berean Standard Bible and your books</span>
+        <button class="send" type="submit" id="send" aria-label="Ask"><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
+      </div>
+    </form>
+    <div class="limit" id="limit" role="status" hidden></div>
+    <p class="note">Lamp answers only from the Bible and your books. Check the verses it shows.</p>
+  </div>
 </div>
 
-<dialog id="key">
-  <form method="dialog" id="key-form">
-    <h2>Enter your key</h2>
-    <p>Use the <code>HOLY_API_KEY</code> value from the <code>.env</code> file. This browser keeps it.</p>
-    <label for="key-input">Key</label>
-    <input id="key-input" name="key" autocomplete="off" spellcheck="false" required>
-    <p class="error" id="key-error" hidden>That key was refused. Check it and try again.</p>
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <form method="dialog">
+    <h2 id="confirm-title">Delete this chat?</h2>
+    <p>This can’t be undone.</p>
     <div class="dialog-actions">
-      <button class="text-btn" type="button" id="key-cancel">Cancel</button>
-      <button class="primary-btn" type="submit">Save key</button>
+      <button class="text-btn" value="cancel">Cancel</button>
+      <button class="danger-btn" value="delete">Delete</button>
     </div>
   </form>
 </dialog>
@@ -265,10 +312,12 @@ dialog input:focus-visible { outline-offset: 0; }
 <script type="module">
 const $ = (id) => document.getElementById(id);
 const talk = $('talk'), form = $('ask'), box = $('question'), send = $('send');
-const keyDialog = $('key'), keyInput = $('key-input'), keyError = $('key-error');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
-let history = [];
-let pending = null; // the question waiting for a key
+const STARTERS = ['How do I stop worrying?', 'How do I have a quiet time with God?', 'What was David’s greatest failure?', 'Why is loyalty important in a church?'];
+
+let me = null;      // GET /api/me: guest or member, usage, sign-in settings
+let threads = [];   // GET /api/threads
+let current = null; // the open chat's id, also in the URL as ?c=
 
 const el = (tag, props = {}, ...kids) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -277,18 +326,23 @@ const el = (tag, props = {}, ...kids) => {
 };
 const icon = (name) => el('i', { className: `ph ph-${name}`, ariaHidden: 'true' });
 
-// ---- Key -------------------------------------------------------------------
-function askForKey(refused) {
-  keyError.hidden = !refused;
-  keyInput.value = '';
-  keyDialog.showModal();
+/** Lamp's own API: cookie-authenticated, JSON both ways. */
+async function api(method, path, body) {
+  const res = await fetch(path, {
+    method,
+    headers: method === 'GET' ? {} : { 'content-type': 'application/json' },
+    body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
+  });
+  const data = res.status === 204 ? null : await res.json().catch(() => null);
+  return { status: res.status, ok: res.ok, data };
 }
-$('key-form').addEventListener('submit', () => {
-  localStorage.setItem('holy-key', keyInput.value.trim());
-  if (pending) { const q = pending; pending = null; ask(q); }
-});
-$('key-cancel').addEventListener('click', () => { pending = null; keyDialog.close(); });
-$('change-key').addEventListener('click', () => askForKey(false));
+
+const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+const dayOf = (t) => new Date(t).setHours(0, 0, 0, 0);
+/** "4:12 PM", or "tomorrow at 4:12 PM". */
+const when = (t) => (dayOf(t) === dayOf(Date.now()) ? time.format(t) : `tomorrow at ${time.format(t)}`);
+/** "More at 4:12 PM." or "More tomorrow at 4:12 PM." */
+const more = (t) => `More ${dayOf(t) === dayOf(Date.now()) ? 'at ' : ''}${when(t)}.`;
 
 // ---- Citations -------------------------------------------------------------
 // The same shape the server checks: "Book C:V" or "Book C:V-W", with an optional 1/2/3 or I/II/III.
@@ -399,7 +453,7 @@ function render(lamp, reply, seconds) {
     p.append(reply.answer.slice(at));
     lamp.append(el('div', { className: 'help' }, p));
   } else {
-    lamp.append(el('p', { className: 'status' }, icon('check'), `Answered in ${seconds}s`));
+    if (seconds != null) lamp.append(el('p', { className: 'status' }, icon('check'), `Answered in ${seconds}s`));
     const answer = el('div', { className: 'answer' }, ...answerText(reply.answer, groups, passageOf, books));
     lamp.append(answer);
     // The model sometimes lists its verses without citing them in the text: give them a row of chips instead.
@@ -433,50 +487,259 @@ function render(lamp, reply, seconds) {
   }
 }
 
-// ---- Asking ----------------------------------------------------------------
-async function ask(question) {
-  const key = localStorage.getItem('holy-key');
-  if (!key) { pending = question; return askForKey(false); }
+// ---- Your chats (the rail) ---------------------------------------------------
+function renderRail() {
+  const list = $('threads');
+  list.replaceChildren();
+  if (!threads.length) return list.append(el('p', { className: 'empty-list', textContent: 'Your chats will show up here.' }));
+  const today = dayOf(Date.now());
+  const groupOf = (t) => {
+    const days = Math.round((today - dayOf(t)) / 86_400_000);
+    return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days < 7 ? 'Previous 7 days' : 'Older';
+  };
+  let heading = '';
+  for (const t of threads) {
+    if (groupOf(t.updatedAt) !== heading) list.append(el('h2', { textContent: (heading = groupOf(t.updatedAt)) }));
+    const link = el('a', { href: `/?c=${encodeURIComponent(t.id)}`, title: t.title }, el('span', { textContent: t.title }));
+    link.addEventListener('click', (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return; // a new tab still works
+      e.preventDefault();
+      closeDrawer();
+      openThread(t.id, true);
+    });
+    const del = el('button', { type: 'button', className: 'icon-btn', ariaLabel: `Delete ${t.title}`, title: 'Delete chat' }, icon('trash'));
+    del.addEventListener('click', () => confirmDelete(t));
+    if (t.id === current) link.setAttribute('aria-current', 'page');
+    list.append(el('div', { className: `item${t.id === current ? ' current' : ''}` }, link, del));
+  }
+}
 
+async function refreshThreads() {
+  const r = await api('GET', '/api/threads');
+  threads = r.ok ? r.data.threads : [];
+  renderRail();
+}
+
+function confirmDelete(t) {
+  const dialog = $('confirm');
+  dialog.returnValue = '';
+  dialog.addEventListener('close', async () => {
+    if (dialog.returnValue !== 'delete') return;
+    const r = await api('DELETE', `/api/threads/${encodeURIComponent(t.id)}`);
+    if (!r.ok && r.status !== 404) return;
+    if (t.id === current) newChat(true);
+    await refreshThreads();
+  }, { once: true });
+  dialog.showModal();
+}
+
+// ---- Account: usage, sign-in, sign-out --------------------------------------
+function renderAccount() {
+  const u = me.usage;
+  const left = Math.max(0, u.limit - u.used);
+  $('usage').textContent = left > 0 ? `${left} of ${u.limit} left today` : `None left until ${when(u.resetAt)}`;
+  const account = $('account');
+  account.replaceChildren();
+  if (me.kind === 'member') {
+    const out = el('button', { type: 'button', className: 'link-btn', textContent: 'Sign out' });
+    out.addEventListener('click', signOut);
+    account.append(el('div', { className: 'who' }, el('span', { className: 'name', textContent: me.name ?? 'Signed in' }), out));
+  } else if (me.googleClientId) {
+    account.append(el('p', { className: 'signin-note', textContent: `Sign in to keep your chats on every device and ask up to ${me.memberLimit} a day.` }), signInButton());
+  }
+}
+
+let google = null; // Google Identity Services, loaded only when sign-in is offered
+function loadGoogle() {
+  return (google ??= new Promise((resolve, reject) => {
+    const script = el('script', { src: 'https://accounts.google.com/gsi/client', async: true });
+    script.onload = () => {
+      window.google.accounts.id.initialize({ client_id: me.googleClientId, callback: onCredential, cancel_on_tap_outside: true });
+      resolve(window.google.accounts.id);
+    };
+    script.onerror = () => reject(new Error('Google sign-in did not load'));
+    document.head.append(script);
+  }));
+}
+/** Google's own button (its branding rules ask for it), in a slot that shows errors below. */
+function signInButton() {
+  const slot = el('div', { className: 'signin-slot' });
+  loadGoogle()
+    .then((id) => id.renderButton(slot, {
+      theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'filled_black' : 'outline',
+      size: 'large', shape: 'pill', text: 'signin_with', width: 232,
+    }))
+    .catch(() => slot.replaceChildren(el('p', { className: 'signin-error', textContent: 'Google sign-in didn’t load. Check your connection, then reload.' })));
+  return slot;
+}
+async function onCredential({ credential }) {
+  document.querySelectorAll('.signin-error').forEach((x) => x.remove());
+  const r = await api('POST', '/api/auth/google', { credential });
+  if (!r.ok) {
+    const message = r.status === 401 ? 'That sign-in didn’t work. Try again.'
+      : r.status === 429 ? 'Too many tries. Wait a minute, then try again.'
+      : 'Sign-in isn’t available right now. Try again later.';
+    document.querySelectorAll('.signin-slot').forEach((slot) => slot.after(el('p', { className: 'signin-error', role: 'alert', textContent: message })));
+    return;
+  }
+  me = r.data;
+  renderAccount();
+  updateLimit();
+  await refreshThreads(); // a guest's chats are now the account's
+}
+async function signOut() {
+  await api('POST', '/api/auth/signout');
+  window.google?.accounts.id.disableAutoSelect();
+  me = (await api('GET', '/api/me')).data;
+  newChat(true);
+  renderAccount();
+  updateLimit();
+  await refreshThreads();
+}
+
+// ---- Limits ------------------------------------------------------------------
+let limitTimer;
+/** Show why the composer is gone and when it comes back; hide it again once questions are left. */
+function updateLimit(hit) {
+  const panel = $('limit');
+  const u = me.usage;
+  const at = hit ?? (u.used >= u.limit ? { limit: u.limit, resetAt: u.resetAt, signIn: me.kind === 'guest' } : null);
+  form.hidden = Boolean(at);
+  panel.hidden = !at;
+  clearTimeout(limitTimer);
+  if (!at) return;
+  const shared = at.limit !== u.limit; // the cap for everyone on this connection, not this browser's own
+  const text = shared ? `Questions from this connection are used up until ${when(at.resetAt)}.`
+    : me.kind === 'member' ? `That’s all ${at.limit} questions for today. ${more(at.resetAt)}`
+    : `You’ve used today’s ${at.limit} questions. ${more(at.resetAt)}`;
+  panel.replaceChildren(el('p', { textContent: at.signIn && me.googleClientId ? `${text} Sign in for ${me.memberLimit} a day.` : text }));
+  if (at.signIn && me.googleClientId) panel.append(signInButton());
+  const wait = at.resetAt - Date.now() + 1000;
+  if (wait < 2 * 86_400_000) limitTimer = setTimeout(async () => {
+    me = (await api('GET', '/api/me')).data;
+    renderAccount();
+    updateLimit();
+  }, Math.max(wait, 1000));
+}
+
+// ---- Chats ---------------------------------------------------------------------
+function showWelcome() {
+  if (!$('welcome')) talk.append(el('section', { className: 'welcome', id: 'welcome' }, el('h1', { textContent: 'Ask anything about the Bible' })));
+  if (!$('starters')) {
+    const list = el('ul', { className: 'starters', id: 'starters' }, ...STARTERS.map((q) => {
+      const b = el('button', { type: 'button', textContent: q });
+      b.addEventListener('click', () => ask(q));
+      return el('li', {}, b);
+    }));
+    $('limit').after(list);
+  }
+}
+function clearWelcome() {
   $('welcome')?.remove();
   $('starters')?.remove();
+}
+
+function newChat(push) {
+  current = null;
+  talk.replaceChildren();
+  showWelcome();
+  document.title = 'Lamp';
+  if (push && location.search) history.pushState(null, '', '/');
+  renderRail();
+}
+
+/** One question and the place its answer goes. */
+function makeTurn(question, settled) {
+  const lamp = el('div', { className: 'lamp' });
+  const node = el('article', { className: `turn${settled ? ' settled' : ''}` },
+    el('div', { className: 'you' }, el('p', { className: 'bubble', textContent: question })), lamp);
+  return { node, lamp };
+}
+
+async function openThread(id, push) {
+  const r = await api('GET', `/api/threads/${encodeURIComponent(id)}`);
+  if (!r.ok) {
+    if (location.search) history.replaceState(null, '', '/'); // a deleted or someone else's chat
+    return newChat(false);
+  }
+  current = id;
+  if (push) history.pushState({ c: id }, '', `/?c=${encodeURIComponent(id)}`);
+  clearWelcome();
+  talk.replaceChildren();
+  const messages = r.data.messages;
+  messages.forEach((m, i) => {
+    if (m.role !== 'user') return;
+    const turn = makeTurn(m.content, true);
+    talk.append(turn.node);
+    const next = messages[i + 1];
+    if (next?.role === 'assistant' && next.reply) render(turn.lamp, next.reply, null);
+  });
+  document.title = `${r.data.title} - Lamp`;
+  renderRail();
+  talk.lastElementChild?.scrollIntoView({ block: 'start', behavior: 'instant' });
+}
+
+async function ask(question) {
+  clearWelcome();
+  const turn = makeTurn(question);
   const secs = el('span', { className: 'secs', textContent: '0s' });
-  const lamp = el('div', { className: 'lamp' },
-    el('p', { className: 'status working', role: 'status' }, el('span', { className: 'label', textContent: 'Searching the Bible and your books' }), secs));
-  const turn = el('article', { className: 'turn' }, el('div', { className: 'you' }, el('p', { className: 'bubble', textContent: question })), lamp);
-  talk.append(turn);
-  turn.scrollIntoView({ block: 'start', behavior: reduceMotion.matches ? 'instant' : 'smooth' });
+  turn.lamp.append(el('p', { className: 'status working', role: 'status' }, el('span', { className: 'label', textContent: 'Searching the Bible and your books' }), secs));
+  talk.append(turn.node);
+  turn.node.scrollIntoView({ block: 'start', behavior: reduceMotion.matches ? 'instant' : 'smooth' });
   send.disabled = true;
   const started = Date.now();
   const tick = setInterval(() => { secs.textContent = `${Math.round((Date.now() - started) / 1000)}s`; }, 1000);
-
-  const messages = [...history, { role: 'user', content: question }].slice(-6);
   try {
-    const res = await fetch('/v1/chat', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ messages }),
-    });
-    if (res.status === 401) {
-      turn.remove();
-      pending = question;
-      return askForKey(true);
+    const r = await api('POST', '/api/chat', { question, threadId: current ?? undefined });
+    if (r.status === 429) {
+      turn.node.remove();
+      box.value = question; // kept for when questions come back
+      if (!talk.children.length) showWelcome();
+      return updateLimit(r.data);
     }
-    const reply = await res.json();
-    if (!res.ok) throw new Error(reply.error?.message ?? `Lamp answered ${res.status}`);
-    render(lamp, reply, Math.round((Date.now() - started) / 1000));
-    history = [...messages, { role: 'assistant', content: reply.answer }];
+    if (!r.ok) throw new Error(r.data?.error?.message);
+    render(turn.lamp, r.data.reply, Math.round((Date.now() - started) / 1000));
+    if (!current) {
+      history.pushState({ c: r.data.threadId }, '', `/?c=${encodeURIComponent(r.data.threadId)}`);
+      document.title = `${question.replace(/\s+/g, ' ').slice(0, 80)} - Lamp`;
+    }
+    current = r.data.threadId;
+    me.usage = r.data.usage;
+    renderAccount();
+    updateLimit();
+    await refreshThreads();
   } catch {
     const again = el('button', { type: 'button', className: 'text-btn' }, 'Try again');
-    again.addEventListener('click', () => { turn.remove(); ask(question); });
-    lamp.replaceChildren(el('p', { className: 'failed' }, icon('warning-circle'),
-      'Lamp couldn’t answer. Check that Holy AI and Ollama are running, then try again.', again));
+    again.addEventListener('click', () => { turn.node.remove(); ask(question); });
+    turn.lamp.replaceChildren(el('p', { className: 'failed' }, icon('warning-circle'),
+      'Lamp couldn’t answer just now. Try again in a moment.', again));
   } finally {
     clearInterval(tick);
     send.disabled = false;
   }
 }
 
+// ---- The drawer (phones) -------------------------------------------------------
+const openDrawer = () => {
+  document.body.classList.add('drawer');
+  $('app').inert = true;
+  $('scrim').hidden = false;
+  $('menu').setAttribute('aria-expanded', 'true');
+  $('new').focus();
+};
+function closeDrawer() {
+  if (!document.body.classList.contains('drawer')) return;
+  document.body.classList.remove('drawer');
+  $('app').inert = false;
+  $('scrim').hidden = true;
+  $('menu').setAttribute('aria-expanded', 'false');
+}
+$('menu').addEventListener('click', openDrawer);
+$('scrim').addEventListener('click', () => { closeDrawer(); $('menu').focus(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('drawer')) { closeDrawer(); $('menu').focus(); } });
+matchMedia('(max-width: 52rem)').addEventListener('change', closeDrawer);
+
+// ---- Wiring --------------------------------------------------------------------
 form.addEventListener('submit', (e) => {
   e.preventDefault();
   const q = box.value.trim();
@@ -491,8 +754,15 @@ box.addEventListener('keydown', (e) => {
     form.requestSubmit();
   }
 });
-document.querySelectorAll('.starters button').forEach((b) => b.addEventListener('click', () => ask(b.textContent)));
-$('new').addEventListener('click', () => location.reload());
+for (const id of ['new', 'new-top']) $(id).addEventListener('click', () => { closeDrawer(); newChat(true); });
+const fromUrl = () => new URLSearchParams(location.search).get('c');
+window.addEventListener('popstate', () => (fromUrl() ? openThread(fromUrl(), false) : newChat(false)));
+
+me = (await api('GET', '/api/me')).data;
+renderAccount();
+await refreshThreads();
+if (fromUrl()) await openThread(fromUrl(), false); else newChat(false);
+updateLimit();
 </script>
 </body>
 </html>
