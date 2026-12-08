@@ -3,6 +3,8 @@ import { createServer } from './server.ts';
 import { chat, modelComplete } from './chat.ts';
 import { loadLibrary, ollamaEmbed } from './library.ts';
 import { loadBooks } from './books.ts';
+import { lampRoutes, qtIdentify } from './lamp.ts';
+import { openStore } from './store.ts';
 
 const env = process.env;
 if (!env.HOLY_API_KEY) {
@@ -32,7 +34,28 @@ const library = await loadLibrary({
 // Christian books: every .epub in this folder. Adding or removing one rebuilds the book index.
 const books = await loadBooks({ dir: env.BOOKS_DIR ?? join(data, 'books'), embed, cacheDir: data });
 const complete = modelComplete(cfg);
+const answer = (messages: Parameters<typeof chat>[0]) => chat(messages, { library, books, complete });
 
-createServer(cfg, (messages) => chat(messages, { library, books, complete })).listen(port, '127.0.0.1', () =>
+// Lamp, the chat page: sessions, history and limits. Sign-in needs Quiet Time; without it Lamp is guest-only.
+const store = openStore(join(data, 'lamp.db'));
+const tidy = () => store.deleteIdle(Date.now());
+tidy();
+setInterval(tidy, 86_400_000).unref();
+const count = (v: string | undefined, fallback: number) => (v && Number(v) > 0 ? Number(v) : fallback);
+const lamp = lampRoutes({
+  store,
+  chat: answer,
+  identify: env.QT_URL && env.QT_INTERNAL_KEY ? qtIdentify(env.QT_URL, env.QT_INTERNAL_KEY) : undefined,
+  googleClientId: env.GOOGLE_WEB_CLIENT_ID,
+  limits: {
+    guest: count(env.LAMP_GUEST_DAILY, 5),
+    guestIp: count(env.LAMP_GUEST_IP_DAILY, 20),
+    member: count(env.LAMP_MEMBER_DAILY, 30),
+  },
+  internalKey: cfg.apiKey,
+  trustProxy: env.TRUST_PROXY === '1',
+});
+
+createServer(cfg, answer, lamp).listen(port, '127.0.0.1', () =>
   console.log(`Holy AI on http://127.0.0.1:${port}, model ${cfg.model} at ${cfg.modelUrl}`),
 );

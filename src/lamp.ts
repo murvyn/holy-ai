@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { TLSSocket } from 'node:tls';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { isCrisis, type ChatReply, type Msg } from './chat.ts';
 import { readBody, send } from './server.ts';
 import type { Owner, Session, Store } from './store.ts';
@@ -23,11 +24,34 @@ export type LampConfig = {
 
 export type Usage = { used: number; limit: number; resetAt: number | null };
 
+/** Quiet Time says the credential is not good: wrong, expired or for another app. */
+export class SignInRefused extends Error {}
+
+/** Asks Quiet Time, server to server, who a Google credential belongs to (see the design's contract). */
+export function qtIdentify(qtUrl: string, key: string) {
+  return async (credential: string): Promise<QtUser> => {
+    const res = await fetch(`${qtUrl}/internal/identify`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ provider: 'google', identityToken: credential }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.status === 401) throw new SignInRefused();
+    if (!res.ok) throw new Error(`Quiet Time answered ${res.status}`);
+    const u = (await res.json()) as Partial<QtUser>;
+    if (typeof u.id !== 'string' || !u.id) throw new Error('Quiet Time sent no user id');
+    return { id: u.id, displayName: u.displayName ?? null, email: u.email ?? null };
+  };
+}
+
 const DAY = 86_400_000;
 const COOKIE_AGE = 90 * 24 * 60 * 60; // seconds
 const MAX_QUESTION = 4000;
 const CONTEXT = 6; // earlier messages the model sees
 const TITLE = 80;
+const SIGN_INS_PER_MINUTE = 10;
+
+const digest = (s: string) => createHash('sha256').update(s).digest();
 
 const json = (res: ServerResponse, status: number, body: unknown) => {
   res.writeHead(status, { 'content-type': 'application/json' });
@@ -38,6 +62,7 @@ export function lampRoutes(cfg: LampConfig) {
   const now = cfg.now ?? Date.now;
   const { store } = cfg;
   const busy = new Set<string>(); // sessions with a question running
+  const signIns = new Map<string, number[]>(); // recent sign-in attempts per IP
 
   const forwarded = (req: IncomingMessage, name: string) => {
     const v = req.headers[name];
@@ -151,19 +176,79 @@ export function lampRoutes(cfg: LampConfig) {
     }
   }
 
+  async function signIn(req: IncomingMessage, res: ServerResponse, s: Session) {
+    if (!cfg.identify) return void (req.resume(), send(res, 404, 'Sign-in is not set up'));
+    // Quiet Time sees every sign-in coming from this server's one address, so the per-person limit lives here.
+    const ip = ipOf(req);
+    const recent = (signIns.get(ip) ?? []).filter((at) => at > now() - 60_000);
+    signIns.set(ip, [...recent, now()]);
+    if (recent.length >= SIGN_INS_PER_MINUTE) return void (req.resume(), send(res, 429, 'Too many sign-in attempts. Try again in a minute.'));
+    const body = await readJson(req, res);
+    if (!body) return;
+    if (typeof body.credential !== 'string' || !body.credential) return send(res, 400, 'credential is required');
+    let user: QtUser;
+    try {
+      user = await cfg.identify(body.credential);
+    } catch (e) {
+      if (e instanceof SignInRefused) return send(res, 401, "That sign-in didn't work");
+      console.error('Quiet Time sign-in failed:', e);
+      return send(res, 503, "Sign-in isn't available right now");
+    }
+    // A new cookie for the new identity; a guest's chats and questions come along.
+    const member = store.createSession(user.id, user.displayName ?? user.email, now());
+    if (!s.userId) store.adopt(ownerOf(s), `user:${user.id}`);
+    store.deleteSession(s.id);
+    setCookie(req, res, member.token);
+    json(res, 200, me(member.session));
+  }
+
+  function signOut(req: IncomingMessage, res: ServerResponse, s: Session) {
+    store.deleteSession(s.id);
+    setCookie(req, res, '', 0);
+    res.writeHead(204);
+    res.end();
+  }
+
+  /** Quiet Time deleted an account: its Lamp sessions, chats and usage go too. */
+  function forgetUser(req: IncomingMessage, res: ServerResponse, userId: string) {
+    req.resume();
+    const auth = req.headers.authorization ?? '';
+    const given = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+    if (!given || !timingSafeEqual(digest(given), digest(cfg.internalKey))) return send(res, 401, 'Wrong or missing key');
+    store.deleteUser(userId);
+    res.writeHead(204);
+    res.end();
+  }
+
   return async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
     const path = new URL(req.url ?? '/', 'http://lamp').pathname;
     if (!path.startsWith('/api/') && !path.startsWith('/internal/')) return false;
-    // A cross-site form can't send JSON, and SameSite=Lax keeps the cookie off cross-site fetches.
-    if (req.method !== 'GET' && !String(req.headers['content-type'] ?? '').startsWith('application/json')) {
-      req.resume();
-      send(res, 415, 'Send JSON');
-      return true;
-    }
+    const user = path.match(/^\/internal\/users\/([^/]+)$/);
+    if (req.method === 'DELETE' && user) return forgetUser(req, res, decodeURIComponent(user[1])), true;
     if (path.startsWith('/api/')) {
+      // Cookie routes: a cross-site form can't send JSON, and SameSite=Lax keeps the cookie off cross-site fetches.
+      if (req.method !== 'GET' && !String(req.headers['content-type'] ?? '').startsWith('application/json')) {
+        req.resume();
+        send(res, 415, 'Send JSON');
+        return true;
+      }
       const s = sessionOf(req, res);
+      const owner = ownerOf(s);
+      const thread = path.match(/^\/api\/threads\/([^/]+)$/)?.[1];
       if (req.method === 'GET' && path === '/api/me') return json(res, 200, me(s)), true;
       if (req.method === 'POST' && path === '/api/chat') return await ask(req, res, s), true;
+      if (req.method === 'GET' && path === '/api/threads') return json(res, 200, { threads: store.listThreads(owner, 100) }), true;
+      if (req.method === 'GET' && thread) {
+        const found = store.thread(owner, thread);
+        return (found ? json(res, 200, { id: thread, ...found }) : send(res, 404, 'No such chat')), true;
+      }
+      if (req.method === 'DELETE' && thread) {
+        req.resume();
+        if (!store.deleteThread(owner, thread)) return send(res, 404, 'No such chat'), true;
+        return res.writeHead(204).end(), true;
+      }
+      if (req.method === 'POST' && path === '/api/auth/google') return await signIn(req, res, s), true;
+      if (req.method === 'POST' && path === '/api/auth/signout') return req.resume(), signOut(req, res, s), true;
     }
     req.resume();
     send(res, 404, 'Not found');

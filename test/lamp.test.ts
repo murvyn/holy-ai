@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { createServer } from '../src/server.ts';
-import { lampRoutes, type LampConfig } from '../src/lamp.ts';
+import http from 'node:http';
+import { lampRoutes, qtIdentify, SignInRefused, type LampConfig, type QtUser } from '../src/lamp.ts';
 import { openStore, type Owner } from '../src/store.ts';
 import { isCrisis, type ChatReply, type Msg } from '../src/chat.ts';
 
@@ -187,4 +188,146 @@ test('bad input', async (t) => {
   assert.equal((await b.ask('ok', 42)).status, 400);
   assert.equal((await b.go('POST', '/api/chat', { question: 'q' }, { 'content-type': 'text/plain' })).status, 415);
   assert.equal(calls.length, 0);
+});
+
+const AMA: QtUser = { id: 'u1', displayName: 'Ama', email: 'ama@example.com' };
+const signIn = { googleClientId: 'gid', identify: async (credential: string) => {
+  if (credential === 'good') return AMA;
+  if (credential === 'down') throw new Error('connect ECONNREFUSED');
+  throw new SignInRefused();
+} };
+
+test('history lists, opens and deletes only your own', async (t) => {
+  const { base } = await lamp(t);
+  const a = browser(base);
+  const { threadId } = (await a.ask('one')).body;
+  assert.deepEqual((await a.go('GET', '/api/threads')).body, { threads: [{ id: threadId, title: 'one', updatedAt: T0 }] });
+  const opened = (await a.go('GET', `/api/threads/${threadId}`)).body;
+  assert.equal(opened.id, threadId);
+  assert.equal(opened.title, 'one');
+  assert.deepEqual(opened.messages.map((m: { role: string; content: string }) => [m.role, m.content]), [['user', 'one'], ['assistant', 'Abide [John 15:4].']]);
+  assert.equal(opened.messages[1].reply.answer, 'Abide [John 15:4].');
+
+  const b = browser(base);
+  assert.equal((await b.go('GET', `/api/threads/${threadId}`)).status, 404);
+  assert.equal((await b.go('DELETE', `/api/threads/${threadId}`)).status, 404);
+  assert.deepEqual((await b.go('GET', '/api/threads')).body, { threads: [] });
+
+  assert.equal((await a.go('DELETE', `/api/threads/${threadId}`)).status, 204);
+  assert.equal((await a.go('GET', `/api/threads/${threadId}`)).status, 404);
+  assert.deepEqual((await a.go('GET', '/api/threads')).body, { threads: [] });
+});
+
+test("signing in keeps the guest's chats and usage", async (t) => {
+  const { base } = await lamp(t, signIn);
+  const b = browser(base);
+  await b.ask('one');
+  await b.ask('two');
+  const guestCookie = b.cookie;
+  const res = await b.go('POST', '/api/auth/google', { credential: 'good' });
+  assert.equal(res.status, 200);
+  assert.match(res.setCookie ?? '', COOKIE);
+  assert.deepEqual(res.body, { kind: 'member', name: 'Ama', usage: { used: 2, limit: 30, resetAt: T0 + DAY }, googleClientId: 'gid' });
+  assert.equal((await b.go('GET', '/api/threads')).body.threads.length, 2);
+
+  const old = browser(base);
+  old.cookie = guestCookie;
+  const after = await old.go('GET', '/api/me');
+  assert.equal(after.body.kind, 'guest');
+  assert.equal(after.body.usage.used, 0);
+  assert.ok(after.setCookie, 'the old guest cookie no longer works');
+});
+
+test('a sign-in during a running answer lands in the account', async (t) => {
+  let release = () => {};
+  let entered = () => {};
+  const gate = new Promise<void>((r) => { release = r; });
+  const inside = new Promise<void>((r) => { entered = r; });
+  const { base } = await lamp(t, {
+    ...signIn,
+    chat: async () => { entered(); await gate; return { answer: 'Slow [John 15:4].', verses: [], sources: [], covered: true, crisis: false }; },
+  });
+  const b = browser(base);
+  await b.go('GET', '/api/me');
+  const pending = b.ask('slow question');
+  await inside;
+  assert.equal((await b.go('POST', '/api/auth/google', { credential: 'good' })).status, 200);
+  release();
+  assert.equal((await pending).status, 200);
+  const threads = (await b.go('GET', '/api/threads')).body.threads;
+  assert.equal(threads.length, 1);
+  assert.equal((await b.go('GET', `/api/threads/${threads[0].id}`)).body.messages.length, 2);
+});
+
+test('sign-in errors', async (t) => {
+  const { base, tick } = await lamp(t, signIn);
+  const b = browser(base);
+  await b.go('GET', '/api/me');
+  const cookie = b.cookie;
+  assert.equal((await b.go('POST', '/api/auth/google', { credential: 'forged' })).status, 401);
+  const still = await b.go('GET', '/api/me');
+  assert.equal(still.body.kind, 'guest');
+  assert.equal(b.cookie, cookie);
+  assert.equal((await b.go('POST', '/api/auth/google', { credential: 'down' })).status, 503);
+  assert.equal((await b.go('POST', '/api/auth/google', {})).status, 400);
+  for (let i = 0; i < 7; i++) await b.go('POST', '/api/auth/google', { credential: 'forged' });
+  assert.equal((await b.go('POST', '/api/auth/google', { credential: 'good' })).status, 429, 'the 11th try in a minute');
+  tick(61_000);
+  assert.equal((await b.go('POST', '/api/auth/google', { credential: 'good' })).status, 200);
+
+  const guestOnly = await lamp(t);
+  const g = browser(guestOnly.base);
+  assert.equal((await g.go('POST', '/api/auth/google', { credential: 'good' })).status, 404);
+  assert.equal((await g.go('GET', '/api/me')).body.googleClientId, null);
+});
+
+test('signing out ends the session', async (t) => {
+  const { base } = await lamp(t, signIn);
+  const b = browser(base);
+  await b.go('POST', '/api/auth/google', { credential: 'good' });
+  await b.ask('keep me');
+  const member = b.cookie;
+  const out = await b.go('POST', '/api/auth/signout', {});
+  assert.equal(out.status, 204);
+  assert.match(out.setCookie ?? '', /^lamp=; HttpOnly; SameSite=Lax; Path=\/; Max-Age=0$/);
+  const old = browser(base);
+  old.cookie = member;
+  assert.equal((await old.go('GET', '/api/me')).body.kind, 'guest');
+  await old.go('POST', '/api/auth/google', { credential: 'good' });
+  assert.equal((await old.go('GET', '/api/threads')).body.threads.length, 1, 'the account keeps its chats');
+});
+
+test("deleting a Quiet Time account removes the person's Lamp data", async (t) => {
+  const { base, cfg } = await lamp(t, signIn);
+  const b = browser(base);
+  await b.go('POST', '/api/auth/google', { credential: 'good' });
+  await b.ask('mine');
+  const del = (key: string) => fetch(`${base}/internal/users/u1`, { method: 'DELETE', headers: { authorization: `Bearer ${key}` } });
+  assert.equal((await del('wrong')).status, 401);
+  assert.equal(cfg.store.listThreads('user:u1', 10).length, 1);
+  assert.equal((await del('k')).status, 204);
+  assert.deepEqual(cfg.store.listThreads('user:u1', 10), []);
+  assert.equal((await b.go('GET', '/api/me')).body.kind, 'guest');
+});
+
+test('qtIdentify sends the contract request', async (t) => {
+  const seen: { method?: string; url?: string; auth?: string; body?: unknown }[] = [];
+  const qt = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += c));
+    req.on('end', () => {
+      const body = JSON.parse(raw);
+      seen.push({ method: req.method, url: req.url, auth: req.headers.authorization, body });
+      if (body.identityToken !== 'good') { res.writeHead(401); return res.end('{}'); }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(AMA));
+    });
+  });
+  await new Promise<void>((r) => qt.listen(0, r));
+  t.after(() => qt.close());
+  const identify = qtIdentify(`http://127.0.0.1:${(qt.address() as AddressInfo).port}`, 'secret');
+  assert.deepEqual(await identify('good'), AMA);
+  assert.deepEqual(seen[0], { method: 'POST', url: '/internal/identify', auth: 'Bearer secret', body: { provider: 'google', identityToken: 'good' } });
+  await assert.rejects(identify('bad'), SignInRefused);
+  await assert.rejects(qtIdentify('http://127.0.0.1:1', 'secret')('good'), (e) => !(e instanceof SignInRefused));
 });
