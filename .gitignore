@@ -3,3 +3,4 @@ eval/out/
 node_modules/
 data/
 .superpowers/
+.playwright-mcp/
