@@ -602,3 +602,16 @@ test('when recent reading fits, an answer that ignores it is sent back once; whe
   await chat([{ role: 'user', content: 'Why?' }], { library: none, complete: n.complete }, { history: ['I John 4'] });
   assert.equal(n.calls, 1);
 });
+
+test("modelComplete leaves the reasoning effort out when it's set to none, for hosts that refuse it", async (t) => {
+  let body: Record<string, unknown> = {};
+  const host = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += c)).on('end', () => { body = JSON.parse(raw); res.end('{"choices":[{"message":{"content":"ok"}}]}'); });
+  });
+  await new Promise<void>((r) => host.listen(0, r));
+  t.after(() => host.close());
+  const complete = modelComplete({ apiKey: 'k', modelUrl: `http://127.0.0.1:${(host.address() as AddressInfo).port}/v1`, model: 'm', reasoning: 'none' });
+  await complete('s', 'u', {});
+  assert.equal('reasoning_effort' in body, false);
+});

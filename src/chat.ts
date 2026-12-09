@@ -387,7 +387,7 @@ export function modelComplete(cfg: Config): Complete {
       },
       body: JSON.stringify({
         model: cfg.model,
-        reasoning_effort: cfg.reasoning,
+        ...(cfg.reasoning && cfg.reasoning !== 'none' && { reasoning_effort: cfg.reasoning }),
         max_tokens: 3000, // a model stuck repeating itself stops here, not at the timeout
         messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
         response_format: { type: 'json_schema', json_schema: { name: 'reply', schema } },
