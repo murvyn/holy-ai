@@ -114,6 +114,30 @@ export const bookTags = (answer: string) =>
     .replace(/\((\s*B\d+(?:\s*[,;]\s*B\d+)*\s*)\)/g, '[$1]')
     .replace(/\[[^\]]*\]|\bB\d+(?:\s*[,;]\s*B\d+)*\b/g, (m) => (m.startsWith('[') ? m : `[${m}]`));
 
+/**
+ * "John 4:8" when only I John 4:8 was given: the model dropped the book's number. Read it as the one
+ * verse it can mean, rather than rejecting the answer and writing it again.
+ */
+function renumber(text: string, shown: Verse[], library: Library) {
+  const allowed = new Set(shown.map((v) => v.ref));
+  const given = (ref: string) => {
+    const verses = library.expand(ref);
+    return verses.length > 0 && verses.every((v) => allowed.has(v.ref));
+  };
+  return text.replace(REF, (ref) => {
+    if (given(ref) || /^(?:[123]|I{1,3})\s/.test(ref)) return ref;
+    const meant = ['I', 'II', 'III'].map((n) => `${n} ${ref}`).filter(given);
+    return meant.length === 1 ? meant[0] : ref;
+  });
+}
+
+/** "Romans 8:28; 8:29": the second is Romans too. Written in full so it can be checked like the first. */
+const sameBook = (text: string) =>
+  text.replace(new RegExp(`(${REF.source})((?:\\s*[,;]\\s*\\d+:\\d+(?:\\s*[-‐-―]\\s*\\d+)?)+)`, 'g'), (_all, first: string, rest: string) => {
+    const book = first.replace(/\s+\d+:\d+.*$/, '');
+    return first + rest.replace(/(\d+:\d+)/g, `${book} $1`);
+  });
+
 /** [B1] becomes (Book Title), so the reader sees the book's name. */
 const nameBooks = (answer: string, excerpts: Excerpt[]) =>
   answer.replace(/\[(B\d+(?:\s*[,;]\s*B\d+)*)\]/g, (_, tags: string) =>
@@ -162,8 +186,9 @@ export function answerSoFar(json: string): string {
 
 /** Short answers are the default; the limits are a little above what the prompt asks, and the retry asks again. */
 const LENGTH = {
-  short: { asks: '60 to 100 words', max: 140, retry: 100 },
-  detailed: { asks: '150 to 250 words', max: 320, retry: 250 },
+  // Rewritten only when far too long: a rewrite costs the reader ten seconds and a second answer on screen.
+  short: { asks: '60 to 100 words', max: 180, retry: 100 },
+  detailed: { asks: '150 to 250 words', max: 400, retry: 250 },
 };
 
 async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent?: (e: ChatEvent) => void) {
@@ -201,7 +226,10 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
   let problem = '';
   for (let attempt = 0; attempt < 2; attempt++) {
     const note = problem && `\n\nYour last answer was rejected: ${problem}`;
-    if (attempt > 0) onEvent?.({ status: 'rewriting' });
+    if (attempt > 0) {
+      console.warn(`Draft rejected, writing again: ${problem || 'the reply was not the JSON asked for'}`);
+      onEvent?.({ status: 'rewriting' });
+    }
     let sent = '';
     // ponytail: re-reads the whole reply on every token; fine for a few hundred words.
     const onText = onEvent && ((soFar: string) => {
@@ -219,15 +247,12 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
       continue;
     }
     if (typeof reply?.answer !== 'string') continue;
-    reply.answer = bookTags(reply.answer);
+    reply.answer = renumber(sameBook(bookTags(reply.answer)), shown, library);
     const list = (x: unknown) => (Array.isArray(x) ? x.map(String) : []);
-    const cited = check(reply.answer, { verses: list(reply.verses), books: list(reply.books) }, shown, excerpts, library);
+    const cited = check(reply.answer, { verses: list(reply.verses).map((v) => renumber(v, shown, library)), books: list(reply.books) }, shown, excerpts, library);
     if (typeof cited !== 'string' && attempt === 0) {
       const length = reply.answer.split(/\s+/).length;
-      const said = words(reply.answer);
-      const copied = cited.verses.filter((v) => said.includes(words(v.text))).length;
-      problem = length > size.max ? `It was ${length} words. Keep it under ${size.retry}.`
-        : copied >= 2 ? 'It copied out verse text. Say it in your own words; the app shows the verses.' : '';
+      problem = length > size.max ? `It was ${length} words. Keep it under ${size.retry}.` : '';
       if (problem) continue;
     }
     if (typeof cited !== 'string') {

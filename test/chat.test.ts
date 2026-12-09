@@ -216,8 +216,11 @@ test('naming a whole chapter is refused unless part of it was shown', async () =
   assert.equal((await run('Abide [John 15:4] in Year 2022 and Week 3.')).covered, true);
 });
 
-test('a long answer is sent back once to be shortened, then accepted', async () => {
-  const long = yes(`${'word '.repeat(150)}[John 15:4].`);
+test('a little long is fine; far too long is sent back once to be shortened, then accepted', async () => {
+  const aBitLong = model(yes(`${'word '.repeat(150)}[John 15:4].`));
+  assert.equal((await ask(aBitLong)).covered, true);
+  assert.equal(aBitLong.calls, 1);
+  const long = yes(`${'word '.repeat(250)}[John 15:4].`);
   const short = yes('Stay close [John 15:4].');
   const m = model(long, short);
   assert.equal((await ask(m)).answer, 'Stay close [John 15:4].');
@@ -246,10 +249,19 @@ test('"not covered" is questioned once when the model itself suggested passages'
   assert.match(notes[1], /do bear on/);
 });
 
-test('an answer that copies out whole verses is sent back once', async () => {
+test('an answer that quotes its verses is kept: the reader opens them in the drawer anyway', async () => {
   const copied = yes('Remain in Me, and I will remain in you [John 15:4]. God works all things together for good [Romans 8:28].');
   const m = model(copied, yes('Stay close to him [John 15:4].'));
-  assert.equal((await ask(m)).answer, 'Stay close to him [John 15:4].');
+  assert.equal((await ask(m)).answer, copied.answer);
+  assert.equal(m.calls, 1);
+});
+
+test('a citation that lost its "I" is read as the numbered book it was given, not rewritten', async () => {
+  const m = model(yes('God is love [John 4:8].'));
+  const r = await ask(m);
+  assert.equal(r.answer, 'God is love [I John 4:8].');
+  assert.deepEqual(r.verses, [found[3]]);
+  assert.equal(m.calls, 1);
 });
 
 test('verses listed beside the answer count as its citations', async () => {
@@ -442,4 +454,11 @@ test('a closing line of only citations the answer already made is dropped', asyn
   assert.equal(r.answer, 'Stay close to him [John 15:4]. God is love [1 John 4:8].');
   const only = await ask(model(yes('Abide in him.\n[John 15:4]')));
   assert.equal(only.answer, 'Abide in him.\n[John 15:4]'); // its only citation: kept
+});
+
+test('a bare chapter:verse right after a citation is read as the same book', async () => {
+  const m = model(yes('Good comes [Romans 8:28; 8:29].'));
+  const r = await ask(m);
+  assert.equal(r.answer, 'Good comes [Romans 8:28; Romans 8:29].');
+  assert.equal(m.calls, 1);
 });
