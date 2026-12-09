@@ -637,7 +637,7 @@ test('a YouTube link gets notes from the sermon, with times you can click and ch
   const events: object[] = [];
   const r = await chat([{ role: 'user', content: 'Notes please https://youtu.be/abc12345678' }], {
     library, complete,
-    video: async (_id, onStatus) => { onStatus?.({ status: 'video', title: 'Be Faithful' }); return sermon; },
+    video: async (_id, onStatus) => { onStatus?.({ status: 'video', id: 'abc12345678', title: 'Be Faithful', channel: 'Dag Heward-Mills', duration: 309 }); return sermon; },
   }, {}, (e) => events.push(e));
   assert.equal(r.covered, true);
   assert.equal(r.answer, 'He says to abide in Christ [0:00]. Then he reads John 15 [0:35] [John 15:4].');
@@ -646,7 +646,7 @@ test('a YouTube link gets notes from the sermon, with times you can click and ch
   assert.match(seen.user, /\[0:00\] Abide in Christ\.\n\[0:35\] Turn to John 15/);
   assert.match(seen.user, /Notes please/);
   assert.match(seen.system, /sermon/i);
-  assert.deepEqual(events[0], { status: 'video', title: 'Be Faithful' });
+  assert.deepEqual(events[0], { status: 'video', id: 'abc12345678', title: 'Be Faithful', channel: 'Dag Heward-Mills', duration: 309 });
 });
 
 test('a time past the end of the video sends the notes back once', async () => {

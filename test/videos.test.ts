@@ -74,7 +74,9 @@ test('a video is fetched once: metadata, audio, Whisper, then kept; an unapprove
   assert.equal(existsSync(join(dir, 'tmp', 'abc.m4a')), false); // the audio isn't kept
 
   calls.length = 0;
-  assert.deepEqual(await videos('abc'), v);
+  statuses.length = 0;
+  assert.deepEqual(await videos('abc', (s) => statuses.push(s.status)), v);
+  assert.deepEqual(statuses, ['video']); // a kept video still says which it is
   assert.deepEqual(calls, []); // kept: no download the second time
 
   channelId = 'UCxUczVpjGCVqWeeeFpe4lkw';

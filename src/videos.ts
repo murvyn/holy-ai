@@ -10,7 +10,9 @@ import { promisify } from 'node:util';
  */
 export type Segment = { start: number; text: string };
 export type Video = { id: string; title: string; channel: string; channelId: string; duration: number; segments: Segment[] };
-export type VideoStatus = { status: 'video' | 'listening'; title: string };
+export type VideoStatus =
+  | { status: 'video'; id: string; title: string; channel: string; duration: number }
+  | { status: 'listening'; title: string };
 export type Videos = (id: string, onStatus?: (s: VideoStatus) => void) => Promise<Video>;
 
 /** The channels Holy AI takes notes from, chosen by the owner (src/channels.json). By channel id: names can be copied. */
@@ -78,13 +80,17 @@ export function loadVideos(opts: { dataDir: string; model: string; ytdlp?: strin
 
   const fetchOne = async (id: string, onStatus?: (s: VideoStatus) => void): Promise<Video> => {
     const file = join(kept, `${id}.json`);
-    if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8')) as Video;
+    if (existsSync(file)) {
+      const kept = JSON.parse(readFileSync(file, 'utf8')) as Video;
+      onStatus?.({ status: 'video', id, title: kept.title, channel: kept.channel, duration: kept.duration });
+      return kept;
+    }
     const url = `https://www.youtube.com/watch?v=${id}`;
     const meta = JSON.parse(await run(ytdlp, ['--skip-download', '--no-warnings', '--print', '%(.{id,title,channel,channel_id,duration})j', url])) as
       { title: string; channel: string; channel_id: string; duration: number };
     if (!approved(meta.channel_id)) throw new NotApproved(meta.title, meta.channel);
     if (meta.duration > MAX_SECONDS) throw new Error(`${meta.title} is over two hours long`);
-    onStatus?.({ status: 'video', title: meta.title });
+    onStatus?.({ status: 'video', id, title: meta.title, channel: meta.channel, duration: meta.duration });
 
     mkdirSync(tmp, { recursive: true });
     const audio = join(tmp, `${id}.m4a`);

@@ -13,7 +13,8 @@ export type ChatEvent =
   | { status: 'searching' }
   | { status: 'reading'; passages: number; books: number; titles: string[] } // titles: [B1] is titles[0]
   | { status: 'rewriting' } // the draft so far failed the checks: forget it
-  | { status: 'video' | 'listening'; title: string } // fetching a sermon, then writing it down
+  | { status: 'video'; id: string; title: string; channel: string; duration: number } // the sermon notes are on
+  | { status: 'listening'; title: string } // writing it down
   | { delta: string };
 /** `version`: the Bible version the verses are quoted from. `video`: the sermon notes were taken on. */
 export type ChatReply = {
