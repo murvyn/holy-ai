@@ -235,6 +235,12 @@ export function answerSoFar(json: string): string {
  * Questions Christians answer differently. The prompt already asks for the main views on these; an answer
  * showing only one goes back once. SIDES is how an answer shows more than one.
  */
+/**
+ * How close (cosine, nomic-embed-text) a recent-reading verse must be to count. Measured 2026-12-09: verses
+ * that fit scored 0.64-0.70, weak or unrelated ones 0.47-0.62. ponytail: re-measure if the embedding model changes.
+ */
+const RECENT_MIN = 0.63;
+
 const DISPUTED = /predestin|\belect(ion|ed)?\b|free will|calvinis|arminian|once saved|eternal security|lose (my|your|their|our) salvation|baptis|speak(ing)? in tongues|\btongues\b|gifts? of the spirit|cessation|rapture|tribulation|millenni|end times|antichrist|women (in ministry|pastors?|preach)|sabbath|\btith(e|ing)|literal days|young earth|age of the earth|evolution|purgatory|communion|lord'?s supper|transubstantiation|annihilation|divorce|remarr/i;
 const SIDES = /\b(some|many|most) (christians|believers|traditions|teachers|churches|scholars|read|see|hold|believe|understand|take|interpret)|\bothers?\b|another view|other views?|one view|on the other hand|christians (differ|disagree)/i;
 
@@ -264,7 +270,7 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
     (example
       ? `\n- To explain an original word, use only the words under "Original words": write the word as given with its number, like ${example.translit} (${example.strongs}), and give the meaning listed. Never name any other Greek or Hebrew word.`
       : '') +
-    (options.history?.length ? `\n- If a passage under "From the reader's recent reading" fits, connect to it in one sentence and cite it.` : '');
+    '';
   const asked = messages.filter((m) => m.role === 'user').slice(-2).map((m) => m.content);
   const conversation = messages.slice(-6).map((m) => `${m.role === 'user' ? 'Person' : 'You'}: ${m.content}`).join('\n');
   // Search alone matches words too literally (grief, "who was David?"), so ask for passages as well.
@@ -275,7 +281,8 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
   const found = await deps.library.search(asked.join('\n'));
   const reading = passage ? library.expand(passage.ref) : [];
   const crossed = (passage?.crossRefs ?? []).slice(0, 6).map((r) => library.expand(r).slice(0, 6)).filter((p) => p.length);
-  const recent = options.history?.length ? inVersion(await deps.library.search(asked.join('\n'), 2, options.history)) : [];
+  // Only verses that truly bear on the question: below RECENT_MIN the model rightly ignored them.
+  const recent = options.history?.length ? inVersion(await deps.library.search(asked.join('\n'), 2, options.history, RECENT_MIN)) : [];
   const passages = [
     ...(reading.length ? [reading] : []),
     ...crossed,
@@ -283,6 +290,7 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
     ...inVersion(found),
   ];
   const shown = [...passages, ...recent].flat();
+  const recentRefs = new Set(recent.flat().map((v) => v.ref));
   const excerpts = books ? await books.search(asked.join('\n')) : [];
   onEvent?.({ status: 'reading', passages: passages.length, books: excerpts.length, titles: excerpts.map((e) => e.book) });
   const user =
@@ -291,7 +299,10 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
     (excerpts.length
       ? '\n\nBook excerpts:\n\n' + excerpts.map((e, i) => `[B${i + 1}] ${[e.book, e.chapter].filter(Boolean).join(', ')}\n${e.text}`).join('\n\n')
       : '') +
-    (recent.length ? `\n\nFrom the reader's recent reading:\n\n` + recent.map((p) => p.map((v) => `${v.ref} ${v.text}`).join('\n')).join('\n\n') : '') +
+    (recent.length
+      ? `\n\nFrom the reader's recent reading (they read these lately and they bear on this question: connect to one in a sentence, like "As you read in ${recent[0][0].ref}, ...", and cite it):\n\n` +
+        recent.map((p) => p.map((v) => `${v.ref} ${v.text}`).join('\n')).join('\n\n')
+      : '') +
     (words.length
       ? `\n\nOriginal words in ${passage!.ref}:\n` +
         words.map((w) => `${w.verse}: ` + w.words.map((x) => `${x.translit} (${x.strongs}) ${x.surface}, "${x.gloss}"`).join('; ')).join('\n')
@@ -339,6 +350,8 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
     if (typeof cited !== 'string' && attempt === 0) {
       const length = reply.answer.split(/\s+/).length;
       problem = length > size.max ? `It was ${length} words. Keep it under ${size.retry}.`
+        : recent.length && !cited.verses.some((v) => recentRefs.has(v.ref))
+          ? `It did not connect to the reader's recent reading. In one sentence, connect to a passage they read lately, like "As you read in ${recent[0][0].ref}, ...", and cite it.`
         : DISPUTED.test(asked.join(' ')) && !SIDES.test(reply.answer)
           ? 'Christians disagree on this. Give the main views fairly, each with the verses it uses, and do not pick a side.'
           : '';

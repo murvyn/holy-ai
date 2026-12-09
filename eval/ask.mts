@@ -2,6 +2,7 @@
 // recent chapters, as Quiet Time's server sends them. Prints each answer for a side-by-side read.
 // Run: node --env-file=.env eval/ask.mts > eval/ask-holy.md   (Holy AI must be running)
 // EVAL_PAUSE=60 waits that many seconds between questions, for a free tier's per-minute limit.
+// EVAL_ONLY=predestin|separate runs just the questions matching it.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -35,7 +36,8 @@ export const QUESTIONS: Q[] = [
 type Verse = { verse: number; words: { strongs: string; surface: string; translit: string; gloss: string }[]; crossRefs: { ref: string }[] };
 
 const pause = Number(process.env.EVAL_PAUSE ?? 0) * 1000;
-for (const [i, q] of QUESTIONS.entries()) {
+const only = process.env.EVAL_ONLY ? new RegExp(process.env.EVAL_ONLY, 'i') : null;
+for (const [i, q] of QUESTIONS.filter((q) => !only || only.test(q.question)).entries()) {
   if (i && pause) await new Promise((r) => setTimeout(r, pause));
   const ch = JSON.parse(readFileSync(join(content, 'grounding', 'chapters', `${q.chapter}.json`), 'utf8'));
   const vs = (ch.verses as Verse[]).filter((v) => v.verse >= q.from && v.verse <= q.to);

@@ -23,7 +23,7 @@ export function ollamaEmbed(url: string, model: string): Embed {
 
 /**
  * One vector per text, kept on disk at `cache` so only the first start pays for it.
- * Returns a search giving the indexes of the k closest texts, best first.
+ * Returns a search giving the k closest texts as [index, cosine score], best first.
  */
 export async function vectorIndex(texts: string[], embed: Embed, cache: string) {
   let vectors: Float32Array;
@@ -48,7 +48,7 @@ export async function vectorIndex(texts: string[], embed: Embed, cache: string) 
   if (!Number.isInteger(dim)) throw new Error(`${cache} doesn't match its texts. Delete it and restart.`);
 
   /** `only`: when given, just the texts it accepts are scored (a reader's recent chapters, say). */
-  return async (query: string, k: number, only?: (i: number) => boolean): Promise<number[]> => {
+  return async (query: string, k: number, only?: (i: number) => boolean): Promise<[index: number, score: number][]> => {
     if (!texts.length) return [];
     const q = normalise((await embed([`search_query: ${query}`]))[0]);
     // ponytail: brute-force scan; switch to an ANN index if the library passes ~500k chunks
@@ -58,6 +58,6 @@ export async function vectorIndex(texts: string[], embed: Embed, cache: string) 
       for (let d = 0; d < dim; d++) s += q[d] * vectors[i * dim + d];
       return [[s, i]];
     });
-    return scores.sort((a, b) => b[0] - a[0]).slice(0, k).map(([, i]) => i);
+    return scores.sort((a, b) => b[0] - a[0]).slice(0, k).map(([s, i]) => [i, s]);
   };
 }

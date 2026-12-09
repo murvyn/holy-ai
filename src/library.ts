@@ -9,8 +9,8 @@ export type Library = {
   verse(ref: string): Verse | undefined;
   /** "Romans 8:28-29" -> two verses; [] if any of them doesn't exist. */
   expand(ref: string): Verse[];
-  /** Passages, best first; with `chapters` ("John 3"), only from those chapters. */
-  search(query: string, k?: number, chapters?: string[]): Promise<Verse[][]>;
+  /** Passages, best first; with `chapters` ("John 3"), only from those; with `minScore`, only close matches. */
+  search(query: string, k?: number, chapters?: string[], minScore?: number): Promise<Verse[][]>;
 };
 
 /** Quiet Time's KJV (content/kjv): one file per book, listed in index.json, read as one Bible. */
@@ -83,12 +83,12 @@ export async function loadLibrary(
     version,
     expand,
     verse: (ref) => expand(ref)[0],
-    async search(query, k = 8, chapters) {
+    async search(query, k = 8, chapters, minScore = -1) {
       const keep = chapters && new Set(chapters.map((c) => {
         const m = c.trim().match(/^(.+?)\s+(\d+)$/);
         return m ? `${findBook(m[1])} ${m[2]}` : '';
       }));
-      const hits = await nearest(query, k, keep && ((i) => keep.has(verses[i].key)));
+      const hits = (await nearest(query, k, keep && ((i) => keep.has(verses[i].key)))).filter(([, s]) => s >= minScore).map(([i]) => i);
 
       // Widen each hit by a verse either side (same chapter), then merge windows that touch.
       let spans: { from: number; to: number; rank: number }[] = [];

@@ -526,13 +526,14 @@ test("an original word must be one it was given", async () => {
   assert.equal(r.covered, false);
 });
 
-test("the reader's recent reading is searched, and a passage from it offered", async () => {
+test("the reader's recent reading is searched for close matches only, and a passage from it offered", async () => {
   let asked: string[] | undefined;
-  const recent: Library = { ...library, search: async (_q, _k, chapters) => (chapters ? ((asked = chapters), [[found[3]]]) : [[found[0]]]) };
+  let min: number | undefined;
+  const recent: Library = { ...library, search: async (_q, _k, chapters, minScore) => (chapters ? ((asked = chapters), (min = minScore), [[found[3]]]) : [[found[0]]]) };
   const { seen } = await see(yes('Love [I John 4:8].'), { history: ['I John 4', 'Psalms 23'] }, { library: recent });
   assert.deepEqual(asked, ['I John 4', 'Psalms 23']);
-  assert.match(seen.user, /From the reader's recent reading:\n\nI John 4:8 God is love\./);
-  assert.match(seen.system, /recent reading/);
+  assert.ok(min! > 0.5);
+  assert.match(seen.user, /From the reader's recent reading \([^\n]*As you read in I John 4:8[^\n]*\):\n\nI John 4:8 God is love\./);
 });
 
 test('lists and notes the model adds after its answer are removed', async () => {
@@ -586,4 +587,18 @@ test('on a question Christians disagree about, an answer giving one view is sent
   const plain = model(yes('Stay close to him [John 15:4].'));
   await chat([{ role: 'user', content: 'How do I abide?' }], { library, complete: plain.complete });
   assert.equal(plain.calls, 1);
+});
+
+test('when recent reading fits, an answer that ignores it is sent back once; when none fits, nothing is asked', async () => {
+  const fits: Library = { ...library, search: async (_q, _k, chapters) => (chapters ? [[found[3]]] : [[found[0]]]) };
+  const ignores = yes('Stay close [John 15:4].');
+  const connects = yes('Stay close [John 15:4], as you read in I John 4:8 that God is love.');
+  const m = model(ignores, connects);
+  const r = await chat([{ role: 'user', content: 'Why?' }], { library: fits, complete: m.complete }, { history: ['I John 4'] });
+  assert.equal(m.calls, 2);
+  assert.equal(r.answer, connects.answer);
+  const none: Library = { ...library, search: async (_q, _k, chapters) => (chapters ? [] : [[found[0]]]) };
+  const n = model(ignores);
+  await chat([{ role: 'user', content: 'Why?' }], { library: none, complete: n.complete }, { history: ['I John 4'] });
+  assert.equal(n.calls, 1);
 });
