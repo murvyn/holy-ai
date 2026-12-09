@@ -362,10 +362,34 @@ export function modelComplete(cfg: Config): Complete {
       }),
       signal: AbortSignal.timeout(180_000),
     });
+  /**
+   * Two more tries when the host is busy (429) or failing (5xx, or unreachable): a hosted model's rate
+   * limit says how long to wait ("retry-after", or Groq's "try again in 14.8s"), and Ollama sometimes
+   * fails to parse gpt-oss's own output. Each wait is at most 30 s.
+   */
+  const MAX_WAIT = 30_000;
+  const send = async (system: string, user: string, schema: object, stream: boolean) => {
+    for (let attempt = 0; ; attempt++) {
+      let res: Response | undefined;
+      let reason = '';
+      try {
+        res = await once(system, user, schema, stream);
+        if (res.ok || (res.status !== 429 && res.status < 500)) return res;
+        reason = await res.text();
+      } catch (e) {
+        if (attempt >= 2) throw e;
+      }
+      if (attempt >= 2 && res) return new Response(reason, { status: res.status });
+      const header = res?.headers.get('retry-after');
+      const said = header != null ? Number(header) : Number(reason.match(/try again in ([\d.]+)\s*s/i)?.[1]);
+      const wait = Math.min(MAX_WAIT, Number.isFinite(said) ? said * 1000 : (cfg.retryMs ?? 1000) * 2 ** attempt);
+      cfg.onWait?.(Math.round(wait));
+      if (wait) console.warn(`Model host ${res ? `answered ${res.status}` : 'unreachable'}; trying again in ${Math.round(wait / 100) / 10}s`);
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  };
   return async (system, user, schema, onText) => {
-    let res = await once(system, user, schema, !!onText);
-    // Ollama sometimes fails to parse gpt-oss's own output; a second go usually works.
-    if (res.status >= 500) res = await once(system, user, schema, !!onText);
+    const res = await send(system, user, schema, !!onText);
     if (!res.ok) throw new Error(`Model failed: ${res.status} ${(await res.text()).slice(0, 300)}`);
     if (!onText || !res.body) {
       const data = (await res.json()) as { choices: { message: { content: string } }[] };

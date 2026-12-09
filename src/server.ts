@@ -12,6 +12,10 @@ export type Config = {
   model: string;
   /** Default reasoning effort; low keeps thinking from eating the reply budget. */
   reasoning: string;
+  /** First wait before retrying a busy or failing model host, doubled each time (tests set 0). */
+  retryMs?: number;
+  /** Told each wait, in ms, before it happens (for logs and tests). */
+  onWait?: (ms: number) => void;
 };
 
 const MAX_BODY = 5 * 1024 * 1024;

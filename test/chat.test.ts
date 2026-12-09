@@ -187,11 +187,31 @@ test('modelComplete retries a server error once, then gives its reason', async (
   await new Promise<void>((r) => host.listen(0, r));
   t.after(() => host.close());
   const modelUrl = `http://127.0.0.1:${(host.address() as AddressInfo).port}/v1`;
-  const complete = modelComplete({ apiKey: 'k', modelUrl, model: 'm', reasoning: 'low' });
+  const complete = modelComplete({ apiKey: 'k', modelUrl, model: 'm', reasoning: 'low', retryMs: 0 });
   assert.equal(await complete('s', 'u', {}), 'ok');
   calls = 0; failures = 9;
   await assert.rejects(complete('s', 'u', {}), /500 bad harmony output/);
-  assert.equal(calls, 2);
+  assert.equal(calls, 3); // two more tries, then its reason
+});
+
+test('modelComplete waits out a rate limit for as long as the host says, then answers', async (t) => {
+  const waits: number[] = [];
+  let calls = 0;
+  const host = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      calls++;
+      if (calls === 1) { res.writeHead(429, { 'retry-after': '0' }); return res.end('{"error":{"message":"slow down"}}'); }
+      if (calls === 2) { res.writeHead(429); return res.end('{"error":{"message":"Rate limit reached. Please try again in 0.05s."}}'); }
+      res.end('{"choices":[{"message":{"content":"ok"}}]}');
+    });
+  });
+  await new Promise<void>((r) => host.listen(0, r));
+  t.after(() => host.close());
+  const modelUrl = `http://127.0.0.1:${(host.address() as AddressInfo).port}/v1`;
+  const complete = modelComplete({ apiKey: 'k', modelUrl, model: 'm', reasoning: 'low', retryMs: 0, onWait: (ms) => waits.push(ms) });
+  assert.equal(await complete('s', 'u', {}), 'ok');
+  assert.deepEqual(waits, [0, 50]);
 });
 
 test('a citation without a verse cannot be checked, so it is refused', async () => {

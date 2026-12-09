@@ -1,6 +1,7 @@
 // The Quiet Time app's Ask, through Holy AI: the passage, its original words and cross-references, and
 // recent chapters, as Quiet Time's server sends them. Prints each answer for a side-by-side read.
 // Run: node --env-file=.env eval/ask.mts > eval/ask-holy.md   (Holy AI must be running)
+// EVAL_PAUSE=60 waits that many seconds between questions, for a free tier's per-minute limit.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -33,7 +34,9 @@ export const QUESTIONS: Q[] = [
 
 type Verse = { verse: number; words: { strongs: string; surface: string; translit: string; gloss: string }[]; crossRefs: { ref: string }[] };
 
-for (const q of QUESTIONS) {
+const pause = Number(process.env.EVAL_PAUSE ?? 0) * 1000;
+for (const [i, q] of QUESTIONS.entries()) {
+  if (i && pause) await new Promise((r) => setTimeout(r, pause));
   const ch = JSON.parse(readFileSync(join(content, 'grounding', 'chapters', `${q.chapter}.json`), 'utf8'));
   const vs = (ch.verses as Verse[]).filter((v) => v.verse >= q.from && v.verse <= q.to);
   const ref = `${ch.displayName} ${ch.chapter}:${q.from}${q.to > q.from ? `-${q.to}` : ''}`;
@@ -48,7 +51,11 @@ for (const q of QUESTIONS) {
     headers: { authorization: `Bearer ${process.env.HOLY_API_KEY}` },
     body: JSON.stringify({ messages: [{ role: 'user', content: q.question }], options: { version: 'KJV', books: false, passage, ...(q.history && { history: q.history }) } }),
   });
-  const r = (await res.json()) as { answer: string; covered: boolean };
+  const r = (await res.json()) as { answer?: string; covered?: boolean; error?: { message: string } };
   const secs = Math.round((Date.now() - started) / 1000);
+  if (!r.answer) {
+    console.log(`### ${ref}: ${q.question}\n\n**(failed: ${r.error?.message ?? res.status})**\n`);
+    continue;
+  }
   console.log(`### ${ref}: ${q.question}${q.history ? `\n_Recently read: ${q.history.join(', ')}_` : ''}\n\n${r.covered ? '' : '**(not covered: Claude would answer)** '}${r.answer.replace(/\[([^\]]+)\]/g, '$1')}\n\n_${secs}s_\n`);
 }
