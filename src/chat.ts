@@ -107,7 +107,13 @@ function check(answer: string, listed: { verses: string[]; books: string[] }, sh
 
 /** The model sometimes types its field lists ("**verses**: ...") or markdown into the answer: the reader sees neither. */
 const tidy = (answer: string) => {
-  const text = answer.replace(/^[ \t]*\**[ \t]*(verses|books)[ \t]*\**[ \t]*:.*$/gim, '').replace(/\*\*/g, '').replace(/\n{3,}/g, '\n\n').trim();
+  const text = answer
+    // A list after the answer, under its own heading ("Verses", "Books", "References", "Sources").
+    .replace(/\n[ \t]*[#*]*[ \t]*(verses|books|references|sources)[ \t]*\**[ \t]*:?[ \t]*\**[ \t]*\n[\s\S]*$/i, '')
+    .replace(/^[ \t]*\**[ \t]*(verses|books)[ \t]*\**[ \t]*:.*$/gim, '')
+    // The prompt's own labels echoed back: "(Original words: 28: agapōsin (G25))".
+    .replace(/\s*\(Original words:[^()]*(?:\([^()]*\)[^()]*)*\)/gi, '')
+    .replace(/\*\*/g, '').replace(/\n{3,}/g, '\n\n').trim();
   // A closing line of nothing but citations, each already made above, says them twice.
   const lines = text.split('\n');
   const last = lines.at(-1)!;

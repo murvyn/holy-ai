@@ -514,3 +514,10 @@ test("the reader's recent reading is searched, and a passage from it offered", a
   assert.match(seen.user, /From the reader's recent reading:\n\nI John 4:8 God is love\./);
   assert.match(seen.system, /recent reading/);
 });
+
+test('lists and notes the model adds after its answer are removed', async () => {
+  for (const tail of ['\n\nVerses\n- John 15:4\n- I John 4:8', '\n\nverses: John 15:4}', ' (Original words: 28: agapōsin (G25))']) {
+    const { r } = await see(yes(`Stay close [John 15:4]. God is love [I John 4:8].${tail}`), { passage: asking });
+    assert.equal(r.answer, 'Stay close [John 15:4]. God is love [I John 4:8].', JSON.stringify(tail));
+  }
+});
