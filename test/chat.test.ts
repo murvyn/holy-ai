@@ -430,3 +430,16 @@ test('modelComplete with onText streams the reply as it comes', async (t) => {
   assert.deepEqual(seen, ['{"answer":"Pe', '{"answer":"Peace"}']);
   assert.equal(all, '{"answer":"Peace"}');
 });
+
+test('book labels in round brackets or as a range are named like square ones, never shown raw', async () => {
+  const { r } = await withBooks({ covered: true, answer: 'Stay faithful (B1, B2) [John 15:4]. See B1-B2 for more.', verses: [], books: [] });
+  assert.equal(r.answer, 'Stay faithful (Loyalty and Disloyalty; Faith Secrets) [John 15:4]. See (Loyalty and Disloyalty; Faith Secrets) for more.');
+  assert.deepEqual(r.sources.map((s) => s.book), ['Loyalty and Disloyalty', 'Faith Secrets']);
+});
+
+test('a closing line of only citations the answer already made is dropped', async () => {
+  const r = await ask(model(yes('Stay close to him [John 15:4]. God is love [1 John 4:8].\n[John 15:4] [1 John 4:8]')));
+  assert.equal(r.answer, 'Stay close to him [John 15:4]. God is love [1 John 4:8].');
+  const only = await ask(model(yes('Abide in him.\n[John 15:4]')));
+  assert.equal(only.answer, 'Abide in him.\n[John 15:4]'); // its only citation: kept
+});

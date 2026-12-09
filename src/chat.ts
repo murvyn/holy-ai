@@ -71,7 +71,8 @@ function check(answer: string, listed: { verses: string[]; books: string[] }, sh
     for (const v of verses) cited.set(v.ref, v);
   }
   const brackets = [...text.matchAll(/\[([^\]]*)\]/g)].map(([, inside]) => inside.split(/\s*[,;]\s*/));
-  if (brackets.flat().some((part) => !part.match(REF) && !BOOK_TAG.test(part))) return 'Every citation needs a verse, like [John 15:4], or a book label, like [B1].';
+  const bad = brackets.flat().find((part) => !part.match(REF) && !BOOK_TAG.test(part));
+  if (bad !== undefined) return `Every citation needs a verse, like [John 15:4], or a book label, like [B1]; "[${bad}]" is neither.`;
   const sources = new Map<number, Excerpt>();
   for (const tag of [...brackets.flat().filter((p) => BOOK_TAG.test(p)), ...listed.books]) {
     const n = Number(tag.replace(/^\[?B/, '').replace(/\]$/, ''));
@@ -92,8 +93,26 @@ function check(answer: string, listed: { verses: string[]; books: string[] }, sh
 }
 
 /** The model sometimes types its field lists ("**verses**: ...") or markdown into the answer: the reader sees neither. */
-const tidy = (answer: string) =>
-  answer.replace(/^[ \t]*\**[ \t]*(verses|books)[ \t]*\**[ \t]*:.*$/gim, '').replace(/\*\*/g, '').replace(/\n{3,}/g, '\n\n').trim();
+const tidy = (answer: string) => {
+  const text = answer.replace(/^[ \t]*\**[ \t]*(verses|books)[ \t]*\**[ \t]*:.*$/gim, '').replace(/\*\*/g, '').replace(/\n{3,}/g, '\n\n').trim();
+  // A closing line of nothing but citations, each already made above, says them twice.
+  const lines = text.split('\n');
+  const last = lines.at(-1)!;
+  const rest = lines.slice(0, -1).join('\n');
+  const only = /^[\s,;.]*(\[[^\]]+\][\s,;.]*)+$/.test(last);
+  return only && lines.length > 1 && [...last.matchAll(/\[[^\]]+\]/g)].every(([c]) => rest.includes(c)) ? rest.trim() : text;
+};
+
+/**
+ * Book labels written any other way, as [B1, B2]: "(B1, B2)" and "B1-B3" (and bare "B4") would
+ * otherwise reach the reader as they are, since only square-bracket labels are checked and named.
+ */
+export const bookTags = (answer: string) =>
+  answer
+    .replace(/\bB(\d+)\s*[-–]\s*B?(\d+)\b/g, (all, a: string, b: string) =>
+      +b > +a && +b - +a < 10 ? Array.from({ length: +b - +a + 1 }, (_, i) => `B${+a + i}`).join(', ') : all)
+    .replace(/\((\s*B\d+(?:\s*[,;]\s*B\d+)*\s*)\)/g, '[$1]')
+    .replace(/\[[^\]]*\]|\bB\d+(?:\s*[,;]\s*B\d+)*\b/g, (m) => (m.startsWith('[') ? m : `[${m}]`));
 
 /** [B1] becomes (Book Title), so the reader sees the book's name. */
 const nameBooks = (answer: string, excerpts: Excerpt[]) =>
@@ -200,6 +219,7 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
       continue;
     }
     if (typeof reply?.answer !== 'string') continue;
+    reply.answer = bookTags(reply.answer);
     const list = (x: unknown) => (Array.isArray(x) ? x.map(String) : []);
     const cited = check(reply.answer, { verses: list(reply.verses), books: list(reply.books) }, shown, excerpts, library);
     if (typeof cited !== 'string' && attempt === 0) {
