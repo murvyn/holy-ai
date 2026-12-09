@@ -115,6 +115,20 @@ function check(
   return { verses: [...cited.values()], sources: [...sources.values()] };
 }
 
+/** Whole-chapter citations ("[Psalms 23]") as plain text, or (a string) why one is no chapter. Verses stay in their brackets. */
+function wholeChapters(text: string, library: Library): { text: string } | string {
+  let bad = '';
+  const out = text.replace(/\[([^\]]+)\]/g, (whole, inside: string) => {
+    const parts = inside.split(/\s*[,;]\s*/);
+    const chapters = parts.filter((p) => /^(?:[123]\s+)?[A-Z][a-z]+(?:\s+of\s+[A-Z][a-z]+)?\s+\d+$/.test(p));
+    if (!chapters.length) return whole;
+    for (const c of chapters) if (!library.expand(`${c}:1`).length) bad ||= `[${c}] is not a chapter in the Bible.`;
+    const verses = parts.filter((p) => !chapters.includes(p));
+    return [verses.length ? `[${verses.join('; ')}]` : '', chapters.join(', ')].filter(Boolean).join(' ');
+  });
+  return bad || { text: out };
+}
+
 /** The model sometimes types its field lists ("**verses**: ...") or markdown into the answer: the reader sees neither. */
 const tidy = (answer: string) => {
   const text = answer
@@ -433,13 +447,20 @@ async function notesFrom(messages: Msg[], id: string, deps: Deps, options: Optio
     let reply;
     try { reply = JSON.parse(raw); } catch { continue; }
     if (typeof reply?.answer !== 'string' || !reply.answer.trim()) continue;
-    const text = fullNames(renumber(fullRefs(hide(reply.answer)), [], library), library);
+    // A preacher often points to a whole chapter ("turn to Psalm 23"): fine if it exists, shown as plain text.
+    const chapters = wholeChapters(fullNames(renumber(fullRefs(hide(reply.answer)), [], library), library), library);
+    if (typeof chapters === 'string') {
+      problem = chapters;
+      continue;
+    }
+    const { text } = chapters;
     const late = [...text.matchAll(/⟦([\d.]+)⟧/g)].find(([, t]) => seconds(t) > video.duration);
     if (late) {
       problem = `[${late[1].replace(/\./g, ':')}] is past the end of the sermon (${clock(video.duration)}). Use only times from the transcript.`;
       continue;
     }
-    const listed = (Array.isArray(reply.verses) ? reply.verses.map(String) : []).map((v: string) => v.match(REF)?.[0] ?? v);
+    const isChapter = (r: string) => /^\s*(?:[123]\s+)?[A-Z][a-z]+(?:\s+of\s+[A-Z][a-z]+)?\s+\d+\s*$/.test(r);
+    const listed = (Array.isArray(reply.verses) ? reply.verses.map(String) : []).filter((v: string) => !isChapter(v)).map((v: string) => v.match(REF)?.[0] ?? v);
     const cited = check(text, { verses: listed, books: [] }, [], [], library, { anyChapter: true, verseOptional: true });
     if (typeof cited === 'string') {
       problem = cited;

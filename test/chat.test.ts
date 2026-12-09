@@ -667,3 +667,20 @@ test('a video from a channel not on the list gets a kind "not yet", and no model
   assert.match(r.answer, /Another Channel/);
   assert.equal(seen.calls, 0);
 });
+
+test('notes may cite a whole chapter the preacher points to, if the chapter exists', async () => {
+  const { loadLibrary } = await import('../src/library.ts');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const flat: import('../src/library.ts').Embed = async (texts) => texts.map(() => Float32Array.from([1, 0]));
+  const real = await loadLibrary({ content: join(import.meta.dirname, 'fixtures'), version: 'TST', embed: flat, cacheDir: mkdtempSync(join(tmpdir(), 'holy-')) });
+  const psalm = { ...sermon, segments: [{ start: 0, text: 'Turn to Psalm 23.' }] };
+  const ok = notesOn({ covered: true, answer: 'He reads the shepherd psalm [0:00] [Psalms 23].', verses: ['Psalms 23'], books: [] });
+  const r = await chat([{ role: 'user', content: 'https://youtu.be/abc12345678' }], { library: real, complete: ok.complete, video: async () => psalm });
+  assert.equal(r.covered, true);
+  assert.equal(ok.seen.calls, 1);
+  const no = notesOn({ covered: true, answer: 'He reads [Psalms 151].', verses: [], books: [] });
+  const bad = await chat([{ role: 'user', content: 'https://youtu.be/abc12345678' }], { library: real, complete: no.complete, video: async () => psalm });
+  assert.equal(bad.covered, false);
+});
