@@ -135,9 +135,31 @@ test('chat address: key, input checks, reply, and failure', async (t) => {
   assert.ok((await down.json()).error.message);
 });
 
-test('the chat page is served at /, without a key', async () => {
-  const res = await fetch(`${base}/`);
-  assert.equal(res.status, 200);
-  assert.match(res.headers.get('content-type')!, /text\/html/);
-  assert.match(await res.text(), /<title>Lamp<\/title>/);
+test('GET / is not served: the Lamp page lives in Quiet Time', async () => {
+  assert.equal((await fetch(`${base}/`)).status, 404);
+});
+
+test('crisisOnly: a crisis is answered, anything else skips the model', async (t) => {
+  let calls = 0;
+  const s = createServer(cfg('http://127.0.0.1:1/v1'), async () => {
+    calls++;
+    return { answer: 'Help', verses: [], sources: [], covered: false, crisis: true };
+  });
+  await new Promise<void>((r) => s.listen(0, r));
+  t.after(() => s.close());
+  const post = (content: string) =>
+    fetch(`http://127.0.0.1:${(s.address() as AddressInfo).port}/v1/chat`, {
+      method: 'POST', headers: { authorization: 'Bearer secret' },
+      body: JSON.stringify({ messages: [{ role: 'user', content }], crisisOnly: true }),
+    });
+
+  const crisis = await post('I want to kill myself');
+  assert.equal(crisis.status, 200);
+  assert.equal((await crisis.json()).crisis, true);
+  assert.equal(calls, 1);
+
+  const ordinary = await post('Who was David?');
+  assert.equal(ordinary.status, 200);
+  assert.deepEqual(await ordinary.json(), { crisis: false });
+  assert.equal(calls, 1);
 });

@@ -17,7 +17,7 @@ const cfg = {
   model: env.HOLY_MODEL ?? 'gpt-oss:20b',
   reasoning: env.HOLY_REASONING ?? 'low',
 };
-const port = Number(env.PORT ?? 8787);
+const port = Number(env.PORT ?? 8790);
 
 // Search runs on Ollama even when the answering model is hosted elsewhere.
 const ollama = env.OLLAMA_URL ?? 'http://127.0.0.1:11434';

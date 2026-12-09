@@ -159,8 +159,11 @@ async function answerFrom(messages: Msg[], library: Library, books: Books | unde
   return { answer: NOT_COVERED, verses: [] as Verse[], sources: [] as Excerpt[], covered: false };
 }
 
+export const isCrisis = (messages: Msg[]) =>
+  messages.filter((m) => m.role === 'user').slice(-2).some((m) => CRISIS.test(m.content));
+
 export async function chat(messages: Msg[], deps: { library: Library; books?: Books; complete: Complete }): Promise<ChatReply> {
-  const crisis = messages.filter((m) => m.role === 'user').slice(-2).some((m) => CRISIS.test(m.content));
+  const crisis = isCrisis(messages);
   // No model here: it once told a person who wanted to die about longing for a heavenly home.
   if (crisis) return { answer: HELP, verses: COMFORT.flatMap((r) => deps.library.expand(r)), sources: [], covered: false, crisis };
   return { ...(await answerFrom(messages, deps.library, deps.books, deps.complete)), crisis };

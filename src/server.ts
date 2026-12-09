@@ -1,9 +1,7 @@
 import http from 'node:http';
 import { Readable } from 'node:stream';
 import { timingSafeEqual, createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import type { ChatReply, Msg } from './chat.ts';
+import { isCrisis, type ChatReply, type Msg } from './chat.ts';
 
 export type Config = {
   apiKey: string;
@@ -48,11 +46,6 @@ function readBody(req: http.IncomingMessage): Promise<string | null> {
 export function createServer(cfg: Config, chat?: (messages: Msg[]) => Promise<ChatReply>): http.Server {
   return http.createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/health') return send(res, 200);
-    if (req.method === 'GET' && req.url === '/') {
-      // Read on every request, so edits show up on reload. The page holds no secrets: it asks for the key.
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-      return res.end(await readFile(join(import.meta.dirname, '..', 'web', 'index.html')));
-    }
     const isChat = req.url === '/v1/chat' && chat !== undefined;
     if (req.method !== 'POST' || (!isChat && req.url !== '/v1/chat/completions')) return send(res, 404, 'Not found');
 
@@ -75,6 +68,11 @@ export function createServer(cfg: Config, chat?: (messages: Msg[]) => Promise<Ch
 
     if (isChat) {
       if (!validMessages(body.messages)) return send(res, 400, 'messages must end with a user message, each under 4000 characters');
+      // Lamp asks this at its daily limit: help for someone in crisis is never refused, and costs no model call.
+      if (body.crisisOnly === true && !isCrisis(body.messages)) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ crisis: false }));
+      }
       try {
         const reply = await chat(body.messages);
         res.writeHead(200, { 'content-type': 'application/json' });
