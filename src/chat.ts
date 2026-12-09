@@ -5,8 +5,14 @@ import type { Books, Excerpt } from './books.ts';
 import type { Config } from './server.ts';
 
 export type Msg = { role: 'user' | 'assistant'; content: string };
-/** Returns the model's raw reply, asked to follow the given JSON schema. */
-export type Complete = (system: string, user: string, schema: object) => Promise<string>;
+/** Returns the model's raw reply, asked to follow the given JSON schema. With onText, it streams: onText gets the reply so far. */
+export type Complete = (system: string, user: string, schema: object, onText?: (soFar: string) => void) => Promise<string>;
+/** What a streaming caller is told while it waits: what Holy AI is doing, then the answer's words as they are written. */
+export type ChatEvent =
+  | { status: 'searching' }
+  | { status: 'reading'; passages: number; books: number }
+  | { status: 'rewriting' } // the draft so far failed the checks: forget it
+  | { delta: string };
 /** `version`: the Bible version the verses are quoted from. */
 export type ChatReply = { answer: string; verses: Verse[]; sources: Excerpt[]; covered: boolean; crisis: boolean; version: string };
 /** The reader's settings in Lamp. */
@@ -111,14 +117,39 @@ function unquote(answer: string, shown: Verse[]): string {
   return answer.replace(/["“]([^"“”]+)["”]/g, (all, quote) => (source.includes(words(quote)) ? all : quote));
 }
 
+/** The "answer" string of a reply the model is still writing, as far as it has got. */
+export function answerSoFar(json: string): string {
+  const key = json.match(/"answer"\s*:\s*"/);
+  if (!key) return '';
+  let out = '';
+  for (let i = key.index! + key[0].length; i < json.length; i++) {
+    const c = json[i];
+    if (c === '"') break;
+    if (c !== '\\') { out += c; continue; }
+    const next = json[i + 1];
+    if (next === undefined) break; // an escape cut in half
+    if (next === 'u') {
+      const hex = json.slice(i + 2, i + 6);
+      if (hex.length < 4) break;
+      out += String.fromCharCode(parseInt(hex, 16));
+      i += 5;
+    } else {
+      out += ({ n: '\n', t: '\t', r: '\r', b: '\b', f: '\f' } as Record<string, string>)[next] ?? next;
+      i++;
+    }
+  }
+  return out;
+}
+
 /** Short answers are the default; the limits are a little above what the prompt asks, and the retry asks again. */
 const LENGTH = {
   short: { asks: '60 to 100 words', max: 140, retry: 100 },
   detailed: { asks: '150 to 250 words', max: 320, retry: 250 },
 };
 
-async function answerFrom(messages: Msg[], deps: Deps, options: Options) {
+async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent?: (e: ChatEvent) => void) {
   const { complete } = deps;
+  onEvent?.({ status: 'searching' });
   // Search runs on the main version; the model and the reader see the chosen one.
   const library = deps.versions?.[options.version ?? ''] ?? deps.library;
   const books = options.books === false ? undefined : deps.books;
@@ -138,6 +169,7 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options) {
   ];
   const shown = passages.flat();
   const excerpts = books ? await books.search(asked.join('\n')) : [];
+  onEvent?.({ status: 'reading', passages: passages.length, books: excerpts.length });
   const user =
     `Passages (${library.version}):\n\n` +
     passages.map((p) => p.map((v) => `${v.ref} ${v.text}`).join('\n')).join('\n\n') +
@@ -150,7 +182,15 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options) {
   let problem = '';
   for (let attempt = 0; attempt < 2; attempt++) {
     const note = problem && `\n\nYour last answer was rejected: ${problem}`;
-    const raw = await complete(system, user + note, SCHEMA);
+    if (attempt > 0) onEvent?.({ status: 'rewriting' });
+    let sent = '';
+    // ponytail: re-reads the whole reply on every token; fine for a few hundred words.
+    const onText = onEvent && ((soFar: string) => {
+      const text = answerSoFar(soFar);
+      if (text.length > sent.length && text.startsWith(sent)) onEvent({ delta: text.slice(sent.length) });
+      sent = text;
+    });
+    const raw = await complete(system, user + note, SCHEMA, onText);
     let reply;
     try { reply = JSON.parse(raw); } catch { continue; }
     if (reply?.covered === false) {
@@ -183,16 +223,16 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options) {
 export const isCrisis = (messages: Msg[]) =>
   messages.filter((m) => m.role === 'user').slice(-2).some((m) => CRISIS.test(m.content));
 
-export async function chat(messages: Msg[], deps: Deps, options: Options = {}): Promise<ChatReply> {
+export async function chat(messages: Msg[], deps: Deps, options: Options = {}, onEvent?: (e: ChatEvent) => void): Promise<ChatReply> {
   const crisis = isCrisis(messages);
   // No model here: it once told a person who wanted to die about longing for a heavenly home.
   const library = deps.versions?.[options.version ?? ''] ?? deps.library;
   if (crisis) return { answer: HELP, verses: COMFORT.flatMap((r) => library.expand(r)), sources: [], covered: false, crisis, version: library.version };
-  return { ...(await answerFrom(messages, deps, options)), crisis, version: library.version };
+  return { ...(await answerFrom(messages, deps, options, onEvent)), crisis, version: library.version };
 }
 
 export function modelComplete(cfg: Config): Complete {
-  const once = async (system: string, user: string, schema: object) => fetch(`${cfg.modelUrl}/chat/completions`, {
+  const once = async (system: string, user: string, schema: object, stream: boolean) => fetch(`${cfg.modelUrl}/chat/completions`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -204,15 +244,33 @@ export function modelComplete(cfg: Config): Complete {
         max_tokens: 3000, // a model stuck repeating itself stops here, not at the timeout
         messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
         response_format: { type: 'json_schema', json_schema: { name: 'reply', schema } },
+        ...(stream && { stream: true }),
       }),
       signal: AbortSignal.timeout(180_000),
     });
-  return async (system, user, schema) => {
-    let res = await once(system, user, schema);
+  return async (system, user, schema, onText) => {
+    let res = await once(system, user, schema, !!onText);
     // Ollama sometimes fails to parse gpt-oss's own output; a second go usually works.
-    if (res.status >= 500) res = await once(system, user, schema);
+    if (res.status >= 500) res = await once(system, user, schema, !!onText);
     if (!res.ok) throw new Error(`Model failed: ${res.status} ${(await res.text()).slice(0, 300)}`);
-    const data = (await res.json()) as { choices: { message: { content: string } }[] };
-    return data.choices[0].message.content;
+    if (!onText || !res.body) {
+      const data = (await res.json()) as { choices: { message: { content: string } }[] };
+      return data.choices[0].message.content;
+    }
+    // Server-sent events: one `data: {...}` line per token, then `data: [DONE]`.
+    let text = '';
+    let buffer = '';
+    for await (const chunk of res.body.pipeThrough(new TextDecoderStream())) {
+      buffer += chunk;
+      const lines = buffer.split('\n');
+      buffer = lines.pop()!;
+      for (const line of lines) {
+        const data = line.replace(/^data:\s*/, '');
+        if (!line.startsWith('data:') || data === '[DONE]') continue;
+        const piece = (JSON.parse(data) as { choices: { delta?: { content?: string } }[] }).choices[0]?.delta?.content;
+        if (piece) onText((text += piece));
+      }
+    }
+    return text;
   };
 }

@@ -367,3 +367,66 @@ test('detailed answers may run longer without being sent back', async () => {
   assert.equal(seen.calls, 1);
   assert.equal(r.covered, true);
 });
+
+// ---- Streaming ----
+
+test('answerSoFar reads the answer out of half-written JSON', async () => {
+  const { answerSoFar } = await import('../src/chat.ts');
+  assert.equal(answerSoFar('{"covered":tr'), '');
+  assert.equal(answerSoFar('{"covered":true,"answer":"Peace \\"be\\" wi'), 'Peace "be" wi');
+  assert.equal(answerSoFar('{"covered":true,"answer":"Line\\nTwo \\u00e9t\\u00'), 'Line\nTwo ét');
+  assert.equal(answerSoFar('{"covered":true,"answer":"Done [John 15:4].","verses":["John 15:4"]}'), 'Done [John 15:4].');
+  assert.equal(answerSoFar('{"covered":true,"answer":"Ends in \\'), 'Ends in ');
+});
+
+/** A model that writes each reply in three pieces, telling onText as it goes. */
+const streaming = (...replies: object[]) => {
+  let n = 0;
+  const complete: Complete = async (_s, _u, schema: any, onText) => {
+    if (schema.properties.refs) return '{"refs":[]}';
+    const whole = JSON.stringify(replies[Math.min(n++, replies.length - 1)]);
+    for (const end of [whole.length / 3, (2 * whole.length) / 3, whole.length]) onText?.(whole.slice(0, Math.round(end)));
+    return whole;
+  };
+  return complete;
+};
+
+test('streaming: what it is doing, then the answer word by word', async () => {
+  const events: object[] = [];
+  const r = await chat([{ role: 'user', content: 'Why be faithful?' }], { library, books, complete: streaming(yes('Stay close to him [John 15:4].')) }, {}, (e) => events.push(e));
+  assert.deepEqual(events.slice(0, 2), [{ status: 'searching' }, { status: 'reading', passages: 1, books: 2 }]);
+  const text = events.filter((e: any) => e.delta).map((e: any) => e.delta).join('');
+  assert.equal(text, 'Stay close to him [John 15:4].');
+  assert.equal(r.answer, 'Stay close to him [John 15:4].');
+});
+
+test('streaming: a draft that fails the check is announced before the rewrite', async () => {
+  const events: any[] = [];
+  await chat([{ role: 'user', content: 'Why?' }], { library, complete: streaming(yes('See [John 3:16].'), yes('Abide [John 15:4].')) }, {}, (e) => events.push(e));
+  const at = events.findIndex((e) => e.status === 'rewriting');
+  assert.ok(at > 0);
+  assert.equal(events.slice(at + 1).filter((e) => e.delta).map((e) => e.delta).join(''), 'Abide [John 15:4].');
+});
+
+test('modelComplete with onText streams the reply as it comes', async (t) => {
+  let asked: any;
+  const host = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += c)).on('end', () => {
+      asked = JSON.parse(raw);
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      // A token split across two writes, as the network may deliver it.
+      res.write('data: {"choices":[{"delta":{"content":"{\\"answer\\":\\"Pe"}}]}\n\ndata: {"choices":[{"del');
+      res.write('ta":{"content":"ace\\"}"}}]}\n\ndata: {"choices":[{"delta":{}}]}\n\ndata: [DONE]\n\n');
+      res.end();
+    });
+  });
+  await new Promise<void>((r) => host.listen(0, r));
+  t.after(() => host.close());
+  const complete = modelComplete({ apiKey: 'k', modelUrl: `http://127.0.0.1:${(host.address() as AddressInfo).port}/v1`, model: 'm', reasoning: 'low' });
+  const seen: string[] = [];
+  const all = await complete('sys', 'user', {}, (soFar) => seen.push(soFar));
+  assert.equal(asked.stream, true);
+  assert.deepEqual(seen, ['{"answer":"Pe', '{"answer":"Peace"}']);
+  assert.equal(all, '{"answer":"Peace"}');
+});

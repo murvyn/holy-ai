@@ -38,6 +38,6 @@ const versions = Object.fromEntries(await Promise.all(
 const books = await loadBooks({ dir: env.BOOKS_DIR ?? join(data, 'books'), embed, cacheDir: data });
 const complete = modelComplete(cfg);
 
-createServer(cfg, (messages, options) => chat(messages, { library, versions: { ...versions, [library.version]: library }, books, complete }, options)).listen(port, '127.0.0.1', () =>
+createServer(cfg, (messages, options, onEvent) => chat(messages, { library, versions: { ...versions, [library.version]: library }, books, complete }, options, onEvent)).listen(port, '127.0.0.1', () =>
   console.log(`Holy AI on http://127.0.0.1:${port}, model ${cfg.model} at ${cfg.modelUrl}`),
 );

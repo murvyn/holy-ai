@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { Readable } from 'node:stream';
 import { timingSafeEqual, createHash } from 'node:crypto';
-import { isCrisis, LANGUAGES, type ChatReply, type Msg, type Options } from './chat.ts';
+import { isCrisis, LANGUAGES, type ChatEvent, type ChatReply, type Msg, type Options } from './chat.ts';
 
 export type Config = {
   apiKey: string;
@@ -55,7 +55,7 @@ function readBody(req: http.IncomingMessage): Promise<string | null> {
   });
 }
 
-export function createServer(cfg: Config, chat?: (messages: Msg[], options: Options) => Promise<ChatReply>): http.Server {
+export function createServer(cfg: Config, chat?: (messages: Msg[], options: Options, onEvent?: (e: ChatEvent) => void) => Promise<ChatReply>): http.Server {
   return http.createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/health') return send(res, 200);
     const isChat = req.url === '/v1/chat' && chat !== undefined;
@@ -85,6 +85,18 @@ export function createServer(cfg: Config, chat?: (messages: Msg[], options: Opti
       if (body.crisisOnly === true && !isCrisis(body.messages)) {
         res.writeHead(200, { 'content-type': 'application/json' });
         return res.end(JSON.stringify({ crisis: false }));
+      }
+      // stream: one JSON object per line: what it is doing, the answer's words, then { reply } or { error }.
+      if (body.stream === true) {
+        res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-cache, no-transform' });
+        const line = (o: object) => res.write(JSON.stringify(o) + '\n');
+        try {
+          line({ reply: await chat(body.messages, body.options ?? {}, line) });
+        } catch (e) {
+          console.error('Chat failed:', e);
+          line({ error: { message: 'Holy AI could not answer just now' } });
+        }
+        return res.end();
       }
       try {
         const reply = await chat(body.messages, body.options ?? {});
