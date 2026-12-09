@@ -394,7 +394,7 @@ const streaming = (...replies: object[]) => {
 test('streaming: what it is doing, then the answer word by word', async () => {
   const events: object[] = [];
   const r = await chat([{ role: 'user', content: 'Why be faithful?' }], { library, books, complete: streaming(yes('Stay close to him [John 15:4].')) }, {}, (e) => events.push(e));
-  assert.deepEqual(events.slice(0, 2), [{ status: 'searching' }, { status: 'reading', passages: 1, books: 2 }]);
+  assert.deepEqual(events.slice(0, 2), [{ status: 'searching' }, { status: 'reading', passages: 1, books: 2, titles: ['Loyalty and Disloyalty', 'Faith Secrets'] }]);
   const text = events.filter((e: any) => e.delta).map((e: any) => e.delta).join('');
   assert.equal(text, 'Stay close to him [John 15:4].');
   assert.equal(r.answer, 'Stay close to him [John 15:4].');

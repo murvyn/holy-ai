@@ -10,7 +10,7 @@ export type Complete = (system: string, user: string, schema: object, onText?: (
 /** What a streaming caller is told while it waits: what Holy AI is doing, then the answer's words as they are written. */
 export type ChatEvent =
   | { status: 'searching' }
-  | { status: 'reading'; passages: number; books: number }
+  | { status: 'reading'; passages: number; books: number; titles: string[] } // titles: [B1] is titles[0]
   | { status: 'rewriting' } // the draft so far failed the checks: forget it
   | { delta: string };
 /** `version`: the Bible version the verses are quoted from. */
@@ -169,7 +169,7 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
   ];
   const shown = passages.flat();
   const excerpts = books ? await books.search(asked.join('\n')) : [];
-  onEvent?.({ status: 'reading', passages: passages.length, books: excerpts.length });
+  onEvent?.({ status: 'reading', passages: passages.length, books: excerpts.length, titles: excerpts.map((e) => e.book) });
   const user =
     `Passages (${library.version}):\n\n` +
     passages.map((p) => p.map((v) => `${v.ref} ${v.text}`).join('\n')).join('\n\n') +
