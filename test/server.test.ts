@@ -106,7 +106,7 @@ test('chat address: key, input checks, reply, and failure', async (t) => {
   const s = createServer(cfg('http://127.0.0.1:1/v1'), async (messages) => {
     if (fail) throw new Error('boom');
     got = messages;
-    return { answer: 'Peace [John 14:27].', verses: [], covered: true, crisis: false };
+    return { answer: 'Peace [John 14:27].', verses: [], sources: [], covered: true, crisis: false, version: 'BSB' };
   });
   await new Promise<void>((r) => s.listen(0, r));
   t.after(() => s.close());
@@ -168,7 +168,7 @@ test('chat address: answer options pass through, and bad ones are refused', asyn
   let got: unknown;
   const s = createServer(cfg('http://127.0.0.1:1/v1'), async (_m, options) => {
     got = options;
-    return { answer: 'Peace [John 14:27].', verses: [], sources: [], covered: true, crisis: false };
+    return { answer: 'Peace [John 14:27].', verses: [], sources: [], covered: true, crisis: false, version: 'BSB' };
   });
   await new Promise<void>((r) => s.listen(0, r));
   t.after(() => s.close());

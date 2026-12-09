@@ -60,7 +60,7 @@ for (const [name, bad] of [
 ] as const) {
   test(`${name}, twice, means not covered`, async () => {
     const r = await ask(model(bad));
-    assert.deepEqual(r, { answer: NOT_COVERED, verses: [], sources: [], covered: false, crisis: false });
+    assert.deepEqual(r, { answer: NOT_COVERED, verses: [], sources: [], covered: false, crisis: false, version: 'TST' });
   });
 }
 
@@ -337,6 +337,7 @@ test('another Bible version: the model reads it and the verses come back in it',
   const { r, seen } = await see(yes('Stay close [John 15:4].'), { version: 'OTH' }, { versions: { OTH: other } });
   assert.match(seen.user, /^Passages \(OTH\):\n\nJohn 15:4 OTH Remain/);
   assert.deepEqual(r.verses, [{ ref: 'John 15:4', text: 'OTH Remain in Me, and I will remain in you.' }]);
+  assert.equal(r.version, 'OTH');
 });
 
 test('an unknown version falls back to the main one', async () => {

@@ -7,7 +7,8 @@ import type { Config } from './server.ts';
 export type Msg = { role: 'user' | 'assistant'; content: string };
 /** Returns the model's raw reply, asked to follow the given JSON schema. */
 export type Complete = (system: string, user: string, schema: object) => Promise<string>;
-export type ChatReply = { answer: string; verses: Verse[]; sources: Excerpt[]; covered: boolean; crisis: boolean };
+/** `version`: the Bible version the verses are quoted from. */
+export type ChatReply = { answer: string; verses: Verse[]; sources: Excerpt[]; covered: boolean; crisis: boolean; version: string };
 /** The reader's settings in Lamp. */
 export type Options = { version?: string; books?: boolean; about?: string; length?: 'short' | 'detailed'; language?: string };
 export const LANGUAGES = ['English', 'French', 'Spanish', 'Portuguese', 'German'];
@@ -186,8 +187,8 @@ export async function chat(messages: Msg[], deps: Deps, options: Options = {}): 
   const crisis = isCrisis(messages);
   // No model here: it once told a person who wanted to die about longing for a heavenly home.
   const library = deps.versions?.[options.version ?? ''] ?? deps.library;
-  if (crisis) return { answer: HELP, verses: COMFORT.flatMap((r) => library.expand(r)), sources: [], covered: false, crisis };
-  return { ...(await answerFrom(messages, deps, options)), crisis };
+  if (crisis) return { answer: HELP, verses: COMFORT.flatMap((r) => library.expand(r)), sources: [], covered: false, crisis, version: library.version };
+  return { ...(await answerFrom(messages, deps, options)), crisis, version: library.version };
 }
 
 export function modelComplete(cfg: Config): Complete {
