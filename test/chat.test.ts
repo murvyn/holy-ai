@@ -541,3 +541,26 @@ test('lists and notes the model adds after its answer are removed', async () => 
     assert.equal(r.answer, 'Stay close [John 15:4]. God is love [I John 4:8].', JSON.stringify(tail));
   }
 });
+
+test('a note around a verse in the verse list is ignored: the reference still counts', async () => {
+  const m = model({ covered: true, answer: 'Stay close [John 15:4].', verses: ['Original words in John 15:4', 'see I John 4:8 too'] });
+  const r = await ask(m);
+  assert.equal(r.covered, true);
+  assert.deepEqual(r.verses.map((v) => v.ref), ['John 15:4', 'I John 4:8']);
+});
+
+test("modelComplete tries again when the host's own JSON check fails", async (t) => {
+  let calls = 0;
+  const host = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      if (calls++ === 0) { res.writeHead(400); return res.end('{"error":{"message":"Failed to generate JSON.","code":"json_validate_failed"}}'); }
+      res.end('{"choices":[{"message":{"content":"ok"}}]}');
+    });
+  });
+  await new Promise<void>((r) => host.listen(0, r));
+  t.after(() => host.close());
+  const complete = modelComplete({ apiKey: 'k', modelUrl: `http://127.0.0.1:${(host.address() as AddressInfo).port}/v1`, model: 'm', reasoning: 'low', retryMs: 0 });
+  assert.equal(await complete('s', 'u', {}), 'ok');
+  assert.equal(calls, 2);
+});

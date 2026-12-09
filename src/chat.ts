@@ -311,7 +311,9 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
     if (typeof reply?.answer !== 'string') continue;
     reply.answer = renumber(fullRefs(bookTags(reply.answer)), shown, library);
     const list = (x: unknown) => (Array.isArray(x) ? x.map(String) : []);
-    const cited = check(reply.answer, { verses: list(reply.verses).map((v) => renumber(v, shown, library)), books: list(reply.books) }, shown, excerpts, library);
+    // A listed verse sometimes comes with a note ("Original words in John 15:4"): keep the reference.
+    const listedVerses = list(reply.verses).map((v) => (BOOK_TAG.test(v.trim()) ? v : (v.match(REF)?.[0] ?? v)));
+    const cited = check(reply.answer, { verses: listedVerses.map((v) => renumber(v, shown, library)), books: list(reply.books) }, shown, excerpts, library);
     // Greek and Hebrew come only from the words given: a number it wasn't given is a word it made up.
     const strange = typeof cited === 'string' ? undefined
       : [...reply.answer.matchAll(/\b([GH]\d{1,5})\b/g)].map(([, n]) => n).find((n) => !given.has(strongsKey(n)));
@@ -374,8 +376,11 @@ export function modelComplete(cfg: Config): Complete {
       let reason = '';
       try {
         res = await once(system, user, schema, stream);
-        if (res.ok || (res.status !== 429 && res.status < 500)) return res;
+        if (res.ok) return res;
         reason = await res.text();
+        // Groq checks the model's JSON itself and answers 400 when it slips; another go usually works.
+        const slipped = res.status === 400 && reason.includes('json_validate_failed');
+        if (res.status !== 429 && res.status < 500 && !slipped) return new Response(reason, { status: res.status });
       } catch (e) {
         if (attempt >= 2) throw e;
       }
