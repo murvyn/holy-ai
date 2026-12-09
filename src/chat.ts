@@ -177,6 +177,14 @@ function fullRefs(text: string): string {
   });
 }
 
+/** "Rom 8:28" and "Ps 23:1": every citation is written with the book's full name, as the passages name it. */
+const fullNames = (text: string, library: Library) =>
+  text.replace(REF, (ref) => {
+    const first = library.expand(ref)[0];
+    const verses = ref.match(/\d+:\d+(?:\s*[-‐-―]\s*\d+)?$/)?.[0];
+    return first && verses ? `${first.ref.replace(/\s+\d+:\d+$/, '')} ${verses}` : ref;
+  });
+
 /** [B1] becomes (Book Title), so the reader sees the book's name. */
 const nameBooks = (answer: string, excerpts: Excerpt[]) =>
   answer.replace(/\[(B\d+(?:\s*[,;]\s*B\d+)*)\]/g, (_, tags: string) =>
@@ -222,6 +230,13 @@ export function answerSoFar(json: string): string {
   }
   return out;
 }
+
+/**
+ * Questions Christians answer differently. The prompt already asks for the main views on these; an answer
+ * showing only one goes back once. SIDES is how an answer shows more than one.
+ */
+const DISPUTED = /predestin|\belect(ion|ed)?\b|free will|calvinis|arminian|once saved|eternal security|lose (my|your|their|our) salvation|baptis|speak(ing)? in tongues|\btongues\b|gifts? of the spirit|cessation|rapture|tribulation|millenni|end times|antichrist|women (in ministry|pastors?|preach)|sabbath|\btith(e|ing)|literal days|young earth|age of the earth|evolution|purgatory|communion|lord'?s supper|transubstantiation|annihilation|divorce|remarr/i;
+const SIDES = /\b(some|many|most) (christians|believers|traditions|teachers|churches|scholars|read|see|hold|believe|understand|take|interpret)|\bothers?\b|another view|other views?|one view|on the other hand|christians (differ|disagree)/i;
 
 /** Short answers are the default; the limits are a little above what the prompt asks, and the retry asks again. */
 const LENGTH = {
@@ -309,7 +324,7 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
       continue;
     }
     if (typeof reply?.answer !== 'string') continue;
-    reply.answer = renumber(fullRefs(bookTags(reply.answer)), shown, library);
+    reply.answer = fullNames(renumber(fullRefs(bookTags(reply.answer)), shown, library), library);
     const list = (x: unknown) => (Array.isArray(x) ? x.map(String) : []);
     // A listed verse sometimes comes with a note ("Original words in John 15:4"): keep the reference.
     const listedVerses = list(reply.verses).map((v) => (BOOK_TAG.test(v.trim()) ? v : (v.match(REF)?.[0] ?? v)));
@@ -323,7 +338,10 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
     }
     if (typeof cited !== 'string' && attempt === 0) {
       const length = reply.answer.split(/\s+/).length;
-      problem = length > size.max ? `It was ${length} words. Keep it under ${size.retry}.` : '';
+      problem = length > size.max ? `It was ${length} words. Keep it under ${size.retry}.`
+        : DISPUTED.test(asked.join(' ')) && !SIDES.test(reply.answer)
+          ? 'Christians disagree on this. Give the main views fairly, each with the verses it uses, and do not pick a side.'
+          : '';
       if (problem) continue;
     }
     if (typeof cited !== 'string') {

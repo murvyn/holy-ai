@@ -24,6 +24,11 @@ function readKjv(dir: string) {
   };
 }
 
+const SHORT: Record<string, string> = {
+  jn: 'john', jhn: 'john', mt: 'matthew', mk: 'mark', mrk: 'mark', lk: 'luke', jas: 'james',
+  dt: 'deuteronomy', jdg: 'judges', phm: 'philemon', php: 'philippians', pss: 'psalms',
+};
+
 const bookKey = (name: string) =>
   name.toLowerCase().replace(/\s+/g, ' ').trim()
     .replace(/^([123]) /, (_, n) => 'i'.repeat(Number(n)) + ' ')
@@ -50,7 +55,8 @@ export async function loadLibrary(
   const books = [...new Set(bible.books.map((b: { name: string }) => bookKey(b.name)))] as string[];
   // "Coloss" or "1 Cor": a shortened name is fine as long as only one book starts that way.
   const findBook = (name: string) => {
-    const key = bookKey(name);
+    // Short forms that aren't the start of the name ("Jn" for John), after any "I"/"II"/"III".
+    const key = bookKey(name).replace(/^((?:i{1,3} )?)(\S+)$/, (all, n: string, rest: string) => (SHORT[rest] ? n + SHORT[rest] : all));
     if (books.includes(key)) return key;
     const starts = books.filter((b) => b.startsWith(key));
     return starts.length === 1 ? starts[0] : key;

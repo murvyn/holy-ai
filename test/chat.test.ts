@@ -473,7 +473,7 @@ test('book labels in round brackets or as a range are named like square ones, ne
 
 test('a closing line of only citations the answer already made is dropped', async () => {
   const r = await ask(model(yes('Stay close to him [John 15:4]. God is love [1 John 4:8].\n[John 15:4] [1 John 4:8]')));
-  assert.equal(r.answer, 'Stay close to him [John 15:4]. God is love [1 John 4:8].');
+  assert.equal(r.answer, 'Stay close to him [John 15:4]. God is love [I John 4:8].');
   const only = await ask(model(yes('Abide in him.\n[John 15:4]')));
   assert.equal(only.answer, 'Abide in him.\n[John 15:4]'); // its only citation: kept
 });
@@ -563,4 +563,27 @@ test("modelComplete tries again when the host's own JSON check fails", async (t)
   const complete = modelComplete({ apiKey: 'k', modelUrl: `http://127.0.0.1:${(host.address() as AddressInfo).port}/v1`, model: 'm', reasoning: 'low', retryMs: 0 });
   assert.equal(await complete('s', 'u', {}), 'ok');
   assert.equal(calls, 2);
+});
+
+test('a shortened book name is written in full, as the passages name it', async () => {
+  const { loadLibrary } = await import('../src/library.ts');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const letters: import('../src/library.ts').Embed = async (texts) => texts.map(() => Float32Array.from([1, 0]));
+  const real = await loadLibrary({ content: join(import.meta.dirname, 'fixtures'), version: 'TST', embed: letters, cacheDir: mkdtempSync(join(tmpdir(), 'holy-')) });
+  const r = await chat([{ role: 'user', content: 'Rest?' }], { library: real, complete: model(yes('Rest [Ps 23:1]. God is love (1 Jn 4:8).')).complete });
+  assert.equal(r.answer, 'Rest [Psalms 23:1]. God is love (I John 4:8).');
+});
+
+test('on a question Christians disagree about, an answer giving one view is sent back once', async () => {
+  const oneSided = yes('God chose who is saved [Romans 8:28].');
+  const fair = yes('Some read this as God choosing who is saved [Romans 8:28]; others read it as God foreknowing who will believe [Romans 8:29].');
+  const m = model(oneSided, fair);
+  const r = await chat([{ role: 'user', content: 'Does predestined mean God chose who is saved?' }], { library, complete: m.complete });
+  assert.equal(m.calls, 2);
+  assert.equal(r.answer, fair.answer);
+  const plain = model(yes('Stay close to him [John 15:4].'));
+  await chat([{ role: 'user', content: 'How do I abide?' }], { library, complete: plain.complete });
+  assert.equal(plain.calls, 1);
 });
