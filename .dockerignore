@@ -1,0 +1,8 @@
+.env
+data
+eval
+test
+docs
+node_modules
+.superpowers
+.playwright-mcp

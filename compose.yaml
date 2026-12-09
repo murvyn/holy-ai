@@ -1,0 +1,27 @@
+# Holy AI and the Ollama that runs its search embeddings. The answering model is hosted (MODEL_URL).
+#   docker compose up -d
+#   docker compose exec ollama ollama pull nomic-embed-text     (once)
+services:
+  holy-ai:
+    build: .
+    env_file: .env
+    environment:
+      OLLAMA_URL: http://ollama:11434
+      HOST: 0.0.0.0
+      QT_CONTENT: /content
+      DATA_DIR: /data
+    volumes:
+      - ${HOLY_DATA:-./data}:/data
+      - ${QT_CONTENT_DIR:-../the-quiet-time/content}:/content:ro
+    # Only Quiet Time's server should reach it: published on the host's loopback, or remove and share a network.
+    ports:
+      - 127.0.0.1:8790:8790
+    depends_on: [ollama]
+    restart: unless-stopped
+  ollama:
+    image: ollama/ollama
+    volumes:
+      - ollama:/root/.ollama
+    restart: unless-stopped
+volumes:
+  ollama: {}
