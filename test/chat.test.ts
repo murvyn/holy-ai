@@ -154,8 +154,10 @@ test('passages the model suggests are read from the library and can be cited', a
 
 test('an unreadable suggestion leaves just the search results', async () => {
   const { r, shownToModel } = await suggesting('sorry');
-  assert.equal(r.covered, false);
   assert.match(shownToModel, /John 15:4/);
+  assert.doesNotMatch(shownToModel, /I John 4:8/);
+  // The answer cites 1 John 4:8 anyway: a real verse, so it is kept with its true text.
+  assert.deepEqual(r.verses, [found[3]]);
 });
 
 test('modelComplete limits the length of a reply', async (t) => {
@@ -460,5 +462,24 @@ test('a bare chapter:verse right after a citation is read as the same book', asy
   const m = model(yes('Good comes [Romans 8:28; 8:29].'));
   const r = await ask(m);
   assert.equal(r.answer, 'Good comes [Romans 8:28; Romans 8:29].');
+  assert.equal(m.calls, 1);
+});
+
+test('a real verse the search missed is kept, with its true text; a made-up one is still refused', async () => {
+  // Search shows only John 15:4; Romans 8:28 exists in the library but was not shown.
+  const narrow: Library = { ...library, search: async () => [[found[0]]] };
+  const m = model(yes('Stay close [John 15:4], and God works for good [Romans 8:28].'));
+  const r = await chat([{ role: 'user', content: 'Hope?' }], { library: narrow, complete: m.complete });
+  assert.equal(r.covered, true);
+  assert.deepEqual(r.verses, [found[0], found[1]]);
+  assert.equal(m.calls, 1);
+  const madeUp = await chat([{ role: 'user', content: 'Hope?' }], { library: narrow, complete: model(yes('See [John 22:5].')).complete });
+  assert.equal(madeUp.covered, false);
+});
+
+test('shorthand citations are written in full: a bare verse in brackets, a bare chapter:verse later on', async () => {
+  const m = model(yes('Good comes [Romans 8:28, 29]. Paul goes on in 8:29 to say more.'));
+  const r = await ask(m);
+  assert.equal(r.answer, 'Good comes [Romans 8:28, Romans 8:29]. Paul goes on in Romans 8:29 to say more.');
   assert.equal(m.calls, 1);
 });

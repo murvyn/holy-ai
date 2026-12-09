@@ -63,11 +63,12 @@ function check(answer: string, listed: { verses: string[]; books: string[] }, sh
   // Models put [B1] in the verse list now and then; it's still a book.
   const isTag = (r: string) => BOOK_TAG.test(r.trim());
   listed = { verses: listed.verses.filter((r) => !isTag(r)), books: [...listed.books, ...listed.verses.filter(isTag)] };
-  const allowed = new Set(shown.map((v) => v.ref));
   const cited = new Map<string, Verse>();
+  // A real verse the search missed is kept: its true text comes from the library and the reader can open it.
+  // Only a reference that is no verse at all is refused. (renumber has already preferred a verse that was shown.)
   for (const ref of [...[...text.matchAll(REF)].map(([r]) => r), ...listed.verses.map((r) => r.replace(/[‐-―]/g, '-'))]) {
     const verses = library.expand(ref);
-    if (!verses.length || !verses.every((v) => allowed.has(v.ref))) return `${ref} is not one of the passages you were given.`;
+    if (!verses.length) return `${ref} is not a verse in the Bible. Cite verses from the passages you were given.`;
     for (const v of verses) cited.set(v.ref, v);
   }
   const brackets = [...text.matchAll(/\[([^\]]*)\]/g)].map(([, inside]) => inside.split(/\s*[,;]\s*/));
@@ -131,12 +132,32 @@ function renumber(text: string, shown: Verse[], library: Library) {
   });
 }
 
-/** "Romans 8:28; 8:29": the second is Romans too. Written in full so it can be checked like the first. */
-const sameBook = (text: string) =>
-  text.replace(new RegExp(`(${REF.source})((?:\\s*[,;]\\s*\\d+:\\d+(?:\\s*[-‐-―]\\s*\\d+)?)+)`, 'g'), (_all, first: string, rest: string) => {
-    const book = first.replace(/\s+\d+:\d+.*$/, '');
-    return first + rest.replace(/(\d+:\d+)/g, `${book} $1`);
+/**
+ * Shorthand the model writes after a full citation, written out so it can be checked: "Romans 8:28; 8:29"
+ * and "[Romans 8:28, 29]" are Romans 8:29, and a bare "8:29" later on is the last book named before it.
+ */
+function fullRefs(text: string): string {
+  const head = (ref: string) => ref.match(/^(.*?)\s+(\d+):\d+/)!;
+  // Inside brackets: each part carries on from the one before.
+  text = text.replace(/\[([^\]]*)\]/g, (all, inside: string) => {
+    let book = '';
+    let chapter = '';
+    const parts = inside.split(/(\s*[,;]\s*)/).map((part) => {
+      const full = part.match(new RegExp(`^${REF.source}$`));
+      if (full) [, book, chapter] = head(part);
+      else if (book && /^\d+:\d+(\s*-\s*\d+)?$/.test(part)) { chapter = part.split(':')[0]; return `${book} ${part}`; }
+      else if (book && /^\d+(\s*-\s*\d+)?$/.test(part)) return `${book} ${chapter}:${part}`;
+      return part;
+    });
+    return `[${parts.join('')}]`;
   });
+  // Outside them: a bare chapter:verse belongs to the last book named.
+  let book = '';
+  return text.replace(new RegExp(`(${REF.source})|\\b(\\d+:\\d+(?:\\s*-\\s*\\d+)?)`, 'g'), (all, ref?: string, bare?: string) => {
+    if (ref) { book = head(ref)[1]; return ref; }
+    return book && bare ? `${book} ${bare}` : all;
+  });
+}
 
 /** [B1] becomes (Book Title), so the reader sees the book's name. */
 const nameBooks = (answer: string, excerpts: Excerpt[]) =>
@@ -247,7 +268,7 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
       continue;
     }
     if (typeof reply?.answer !== 'string') continue;
-    reply.answer = renumber(sameBook(bookTags(reply.answer)), shown, library);
+    reply.answer = renumber(fullRefs(bookTags(reply.answer)), shown, library);
     const list = (x: unknown) => (Array.isArray(x) ? x.map(String) : []);
     const cited = check(reply.answer, { verses: list(reply.verses).map((v) => renumber(v, shown, library)), books: list(reply.books) }, shown, excerpts, library);
     if (typeof cited !== 'string' && attempt === 0) {
