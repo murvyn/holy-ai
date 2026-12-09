@@ -20,7 +20,7 @@ const bookKey = (name: string) =>
     .replace(/^revelation$/, 'revelation of john');
 
 export async function loadLibrary(
-  opts: { content: string; version: string; embed: Embed; cacheDir: string },
+  opts: { content: string; version: string; embed?: Embed; cacheDir: string },
 ): Promise<Library> {
   const { content, version, embed, cacheDir } = opts;
   const bible = JSON.parse(readFileSync(join(content, 'grounding', 'versions', `${version}.json`), 'utf8'));
@@ -58,7 +58,8 @@ export async function loadLibrary(
     return out;
   };
 
-  const nearest = await vectorIndex(verses.map((v) => v.text), embed, join(cacheDir, `index-${version}.f32`));
+  // Without embed this version only supplies verse text; search finds nothing.
+  const nearest = embed ? await vectorIndex(verses.map((v) => v.text), embed, join(cacheDir, `index-${version}.f32`)) : async () => [];
 
   return {
     version,

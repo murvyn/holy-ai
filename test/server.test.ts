@@ -163,3 +163,25 @@ test('crisisOnly: a crisis is answered, anything else skips the model', async (t
   assert.deepEqual(await ordinary.json(), { crisis: false });
   assert.equal(calls, 1);
 });
+
+test('chat address: answer options pass through, and bad ones are refused', async (t) => {
+  let got: unknown;
+  const s = createServer(cfg('http://127.0.0.1:1/v1'), async (_m, options) => {
+    got = options;
+    return { answer: 'Peace [John 14:27].', verses: [], sources: [], covered: true, crisis: false };
+  });
+  await new Promise<void>((r) => s.listen(0, r));
+  t.after(() => s.close());
+  const url = `http://127.0.0.1:${(s.address() as AddressInfo).port}/v1/chat`;
+  const post = (options: unknown) =>
+    fetch(url, { method: 'POST', headers: { authorization: 'Bearer secret' }, body: JSON.stringify({ messages: [{ role: 'user', content: 'Peace?' }], options }) });
+
+  const good = { version: 'YLT', books: false, about: 'Pastor', length: 'detailed', language: 'French' };
+  assert.equal((await post(good)).status, 200);
+  assert.deepEqual(got, good);
+  assert.equal((await post(undefined)).status, 200);
+  assert.deepEqual(got, {});
+  for (const bad of ['x', [], { version: 'ylt!' }, { books: 'no' }, { about: 'x'.repeat(501) }, { length: 'huge' }, { language: 'Klingon' }]) {
+    assert.equal((await post(bad)).status, 400, JSON.stringify(bad));
+  }
+});

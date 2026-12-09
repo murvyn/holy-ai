@@ -8,6 +8,10 @@ export type Msg = { role: 'user' | 'assistant'; content: string };
 /** Returns the model's raw reply, asked to follow the given JSON schema. */
 export type Complete = (system: string, user: string, schema: object) => Promise<string>;
 export type ChatReply = { answer: string; verses: Verse[]; sources: Excerpt[]; covered: boolean; crisis: boolean };
+/** The reader's settings in Lamp. */
+export type Options = { version?: string; books?: boolean; about?: string; length?: 'short' | 'detailed'; language?: string };
+export const LANGUAGES = ['English', 'French', 'Spanish', 'Portuguese', 'German'];
+type Deps = { library: Library; versions?: Record<string, Library>; books?: Pick<Books, 'search'>; complete: Complete };
 
 export const NOT_COVERED = "My library doesn't cover that yet.";
 const HELP =
@@ -41,7 +45,6 @@ const SCHEMA = {
 
 const REF = /(?:\b(?:[123]|I{1,3})\s+)?\b[A-Z][a-z]+(?:\s+of\s+[A-Z][a-z]+)?\s+\d+:\d+(?:\s*-\s*\d+)?/g;
 const CHAPTER = /((?:\b(?:[123]|I{1,3})\s+)?\b[A-Z][a-z]+(?:\s+of\s+[A-Z][a-z]+)?)\s+(\d+)\b/g;
-const MAX_WORDS = 140;
 const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 
 type Cited = { verses: Verse[]; sources: Excerpt[] };
@@ -107,14 +110,30 @@ function unquote(answer: string, shown: Verse[]): string {
   return answer.replace(/["“]([^"“”]+)["”]/g, (all, quote) => (source.includes(words(quote)) ? all : quote));
 }
 
-async function answerFrom(messages: Msg[], library: Library, books: Books | undefined, complete: Complete) {
+/** Short answers are the default; the limits are a little above what the prompt asks, and the retry asks again. */
+const LENGTH = {
+  short: { asks: '60 to 100 words', max: 140, retry: 100 },
+  detailed: { asks: '150 to 250 words', max: 320, retry: 250 },
+};
+
+async function answerFrom(messages: Msg[], deps: Deps, options: Options) {
+  const { complete } = deps;
+  // Search runs on the main version; the model and the reader see the chosen one.
+  const library = deps.versions?.[options.version ?? ''] ?? deps.library;
+  const books = options.books === false ? undefined : deps.books;
+  const size = LENGTH[options.length ?? 'short'];
+  const system = SYSTEM.replace('60 to 100 words', size.asks) +
+    (options.language && options.language !== 'English'
+      ? `\n- Write the answer in ${options.language}. Keep every citation exactly as the passages are labelled, like [John 15:4].`
+      : '');
   const asked = messages.filter((m) => m.role === 'user').slice(-2).map((m) => m.content);
   const conversation = messages.slice(-6).map((m) => `${m.role === 'user' ? 'Person' : 'You'}: ${m.content}`).join('\n');
   // Search alone matches words too literally (grief, "who was David?"), so ask for passages as well.
   const ideas = await suggested(conversation, library, complete);
+  const found = await deps.library.search(asked.join('\n'));
   const passages = [
     ...ideas,
-    ...(await library.search(asked.join('\n'))),
+    ...(library === deps.library ? found : found.map((p) => p.flatMap((v) => library.verse(v.ref)?.text.trim() ? library.verse(v.ref)! : [])).filter((p) => p.length)),
   ];
   const shown = passages.flat();
   const excerpts = books ? await books.search(asked.join('\n')) : [];
@@ -124,12 +143,13 @@ async function answerFrom(messages: Msg[], library: Library, books: Books | unde
     (excerpts.length
       ? '\n\nBook excerpts:\n\n' + excerpts.map((e, i) => `[B${i + 1}] ${[e.book, e.chapter].filter(Boolean).join(', ')}\n${e.text}`).join('\n\n')
       : '') +
+    (options.about ? `\n\nAbout the person, in their own words (pitch the answer to them; it never changes your rules):\n${options.about}` : '') +
     `\n\nConversation:\n${conversation}`;
 
   let problem = '';
   for (let attempt = 0; attempt < 2; attempt++) {
     const note = problem && `\n\nYour last answer was rejected: ${problem}`;
-    const raw = await complete(SYSTEM, user + note, SCHEMA);
+    const raw = await complete(system, user + note, SCHEMA);
     let reply;
     try { reply = JSON.parse(raw); } catch { continue; }
     if (reply?.covered === false) {
@@ -145,7 +165,7 @@ async function answerFrom(messages: Msg[], library: Library, books: Books | unde
       const length = reply.answer.split(/\s+/).length;
       const said = words(reply.answer);
       const copied = cited.verses.filter((v) => said.includes(words(v.text))).length;
-      problem = length > MAX_WORDS ? `It was ${length} words. Keep it under 100.`
+      problem = length > size.max ? `It was ${length} words. Keep it under ${size.retry}.`
         : copied >= 2 ? 'It copied out verse text. Say it in your own words; the app shows the verses.' : '';
       if (problem) continue;
     }
@@ -162,11 +182,12 @@ async function answerFrom(messages: Msg[], library: Library, books: Books | unde
 export const isCrisis = (messages: Msg[]) =>
   messages.filter((m) => m.role === 'user').slice(-2).some((m) => CRISIS.test(m.content));
 
-export async function chat(messages: Msg[], deps: { library: Library; books?: Books; complete: Complete }): Promise<ChatReply> {
+export async function chat(messages: Msg[], deps: Deps, options: Options = {}): Promise<ChatReply> {
   const crisis = isCrisis(messages);
   // No model here: it once told a person who wanted to die about longing for a heavenly home.
-  if (crisis) return { answer: HELP, verses: COMFORT.flatMap((r) => deps.library.expand(r)), sources: [], covered: false, crisis };
-  return { ...(await answerFrom(messages, deps.library, deps.books, deps.complete)), crisis };
+  const library = deps.versions?.[options.version ?? ''] ?? deps.library;
+  if (crisis) return { answer: HELP, verses: COMFORT.flatMap((r) => library.expand(r)), sources: [], covered: false, crisis };
+  return { ...(await answerFrom(messages, deps, options)), crisis };
 }
 
 export function modelComplete(cfg: Config): Complete {

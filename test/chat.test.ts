@@ -311,3 +311,58 @@ test('field lists and markdown typed into the answer are removed', async () => {
   const r = await ask(model({ covered: true, answer: typed, verses: ['John 15:4'], books: [] }));
   assert.equal(r.answer, 'Stay close to Him [John 15:4].');
 });
+
+// ---- Answer options (Lamp's settings) ----
+
+const see = (reply: object, options: Parameters<typeof chat>[2], extra: Partial<Parameters<typeof chat>[1]> = {}) => {
+  const seen = { system: '', user: '', calls: 0 };
+  const complete: Complete = async (system, user, schema: any) => {
+    if (schema.properties.refs) return '{"refs":[]}';
+    seen.calls++;
+    Object.assign(seen, { system, user });
+    return JSON.stringify(reply);
+  };
+  return chat([{ role: 'user', content: 'Why be faithful?' }], { library, books, complete, ...extra }, options).then((r) => ({ r, seen }));
+};
+
+const other: Library = {
+  ...library,
+  version: 'OTH',
+  verse: (ref) => (get(ref) ? { ref: get(ref)!.ref, text: `OTH ${get(ref)!.text}` } : undefined),
+  expand: (ref) => library.expand(ref).map((v) => ({ ref: v.ref, text: `OTH ${v.text}` })),
+  search: async () => [],
+};
+
+test('another Bible version: the model reads it and the verses come back in it', async () => {
+  const { r, seen } = await see(yes('Stay close [John 15:4].'), { version: 'OTH' }, { versions: { OTH: other } });
+  assert.match(seen.user, /^Passages \(OTH\):\n\nJohn 15:4 OTH Remain/);
+  assert.deepEqual(r.verses, [{ ref: 'John 15:4', text: 'OTH Remain in Me, and I will remain in you.' }]);
+});
+
+test('an unknown version falls back to the main one', async () => {
+  const { r } = await see(yes('Stay close [John 15:4].'), { version: 'NOPE' }, { versions: { OTH: other } });
+  assert.deepEqual(r.verses, [found[0]]);
+});
+
+test('books turned off: the model sees no excerpts', async () => {
+  const { seen } = await see(yes('Stay close [John 15:4].'), { books: false });
+  assert.doesNotMatch(seen.user, /Book excerpts/);
+});
+
+test('what the person says about themselves reaches the model, after the passages', async () => {
+  const { seen } = await see(yes('Stay close [John 15:4].'), { about: 'New believer, 19.' });
+  assert.match(seen.user, /About the person[^\n]*\nNew believer, 19\.\n\nConversation:/);
+});
+
+test('a reply language is asked for, with citations kept as labelled', async () => {
+  const { seen } = await see(yes('Restez [John 15:4].'), { language: 'French' });
+  assert.match(seen.system, /Write the answer in French/);
+});
+
+test('detailed answers may run longer without being sent back', async () => {
+  const long = `${'word '.repeat(200)}[John 15:4].`;
+  const { r, seen } = await see(yes(long), { length: 'detailed' });
+  assert.match(seen.system, /150 to 250 words/);
+  assert.equal(seen.calls, 1);
+  assert.equal(r.covered, true);
+});

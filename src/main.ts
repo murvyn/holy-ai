@@ -29,10 +29,15 @@ const library = await loadLibrary({
   embed,
   cacheDir: data,
 });
+// Other versions only supply verse text: search runs on the main one.
+const versions = Object.fromEntries(await Promise.all(
+  (env.HOLY_VERSIONS ?? 'ASV,NHEB,YLT').split(',').map((v) => v.trim()).filter((v) => v && v !== library.version)
+    .map(async (version) => [version, await loadLibrary({ content: env.QT_CONTENT ?? '/Users/marvin/Documents/code/the-quiet-time/content', version, cacheDir: data })]),
+));
 // Christian books: every .epub in this folder. Adding or removing one rebuilds the book index.
 const books = await loadBooks({ dir: env.BOOKS_DIR ?? join(data, 'books'), embed, cacheDir: data });
 const complete = modelComplete(cfg);
 
-createServer(cfg, (messages) => chat(messages, { library, books, complete })).listen(port, '127.0.0.1', () =>
+createServer(cfg, (messages, options) => chat(messages, { library, versions: { ...versions, [library.version]: library }, books, complete }, options)).listen(port, '127.0.0.1', () =>
   console.log(`Holy AI on http://127.0.0.1:${port}, model ${cfg.model} at ${cfg.modelUrl}`),
 );
