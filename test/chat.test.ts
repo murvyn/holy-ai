@@ -615,3 +615,55 @@ test("modelComplete leaves the reasoning effort out when it's set to none, for h
   await complete('s', 'u', {});
   assert.equal('reasoning_effort' in body, false);
 });
+
+// ---- Notes on a sermon from YouTube ----
+
+const sermon = {
+  id: 'abc12345678', title: 'Be Faithful', channel: 'Dag Heward-Mills', channelId: 'UCmpJUHS40NNiHGCV_K7ya-A', duration: 309,
+  segments: [{ start: 0, text: 'Abide in Christ.' }, { start: 35, text: 'Turn to John 15 and read verse 4.' }],
+};
+const notesOn = (...replies: object[]) => {
+  const seen = { system: '', user: '', calls: 0 };
+  const complete: Complete = async (system, user, schema: any) => {
+    if (schema.properties.refs) return '{"refs":[]}';
+    Object.assign(seen, { system, user });
+    return JSON.stringify(replies[Math.min(seen.calls++, replies.length - 1)]);
+  };
+  return { seen, complete };
+};
+
+test('a YouTube link gets notes from the sermon, with times you can click and checked verses', async () => {
+  const { seen, complete } = notesOn(yes('He says to abide in Christ [0:00]. Then he reads John 15 [0:35] [John 15:4].'));
+  const events: object[] = [];
+  const r = await chat([{ role: 'user', content: 'Notes please https://youtu.be/abc12345678' }], {
+    library, complete,
+    video: async (_id, onStatus) => { onStatus?.({ status: 'video', title: 'Be Faithful' }); return sermon; },
+  }, {}, (e) => events.push(e));
+  assert.equal(r.covered, true);
+  assert.equal(r.answer, 'He says to abide in Christ [0:00]. Then he reads John 15 [0:35] [John 15:4].');
+  assert.deepEqual(r.verses, [found[0]]);
+  assert.deepEqual(r.video, { id: 'abc12345678', title: 'Be Faithful', channel: 'Dag Heward-Mills', duration: 309 });
+  assert.match(seen.user, /\[0:00\] Abide in Christ\.\n\[0:35\] Turn to John 15/);
+  assert.match(seen.user, /Notes please/);
+  assert.match(seen.system, /sermon/i);
+  assert.deepEqual(events[0], { status: 'video', title: 'Be Faithful' });
+});
+
+test('a time past the end of the video sends the notes back once', async () => {
+  const { seen, complete } = notesOn(yes('Abide [9:59] [John 15:4].'), yes('Abide [0:35] [John 15:4].'));
+  const r = await chat([{ role: 'user', content: 'https://www.youtube.com/watch?v=abc12345678' }], { library, complete, video: async () => sermon });
+  assert.equal(seen.calls, 2);
+  assert.equal(r.answer, 'Abide [0:35] [John 15:4].');
+});
+
+test('a video from a channel not on the list gets a kind "not yet", and no model call', async () => {
+  const { NotApproved } = await import('../src/videos.ts');
+  const { seen, complete } = notesOn(yes('x [John 15:4].'));
+  const r = await chat([{ role: 'user', content: 'https://youtu.be/abc12345678' }], {
+    library, complete, video: async () => { throw new NotApproved('Some Video', 'Another Channel'); },
+  });
+  assert.equal(r.covered, false);
+  assert.match(r.answer, /Dag Heward-Mills/);
+  assert.match(r.answer, /Another Channel/);
+  assert.equal(seen.calls, 0);
+});

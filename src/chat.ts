@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { Library, Verse } from './library.ts';
 import type { Books, Excerpt } from './books.ts';
 import type { Config } from './server.ts';
+import { channelNames, clock, NotApproved, transcriptText, youtubeId, type Video, type Videos } from './videos.ts';
 
 export type Msg = { role: 'user' | 'assistant'; content: string };
 /** Returns the model's raw reply, asked to follow the given JSON schema. With onText, it streams: onText gets the reply so far. */
@@ -12,9 +13,13 @@ export type ChatEvent =
   | { status: 'searching' }
   | { status: 'reading'; passages: number; books: number; titles: string[] } // titles: [B1] is titles[0]
   | { status: 'rewriting' } // the draft so far failed the checks: forget it
+  | { status: 'video' | 'listening'; title: string } // fetching a sermon, then writing it down
   | { delta: string };
-/** `version`: the Bible version the verses are quoted from. */
-export type ChatReply = { answer: string; verses: Verse[]; sources: Excerpt[]; covered: boolean; crisis: boolean; version: string };
+/** `version`: the Bible version the verses are quoted from. `video`: the sermon notes were taken on. */
+export type ChatReply = {
+  answer: string; verses: Verse[]; sources: Excerpt[]; covered: boolean; crisis: boolean; version: string;
+  video?: { id: string; title: string; channel: string; duration: number };
+};
 /** The reader's settings in Lamp. */
 export type Word = { strongs: string; surface: string; translit: string; gloss: string };
 /**
@@ -30,7 +35,7 @@ export type Options = {
 /** "G0025" and "g25" are the same word. */
 const strongsKey = (s: string) => s.trim().toUpperCase().replace(/^([GH])0*/, '$1');
 export const LANGUAGES = ['English', 'French', 'Spanish', 'Portuguese', 'German'];
-type Deps = { library: Library; versions?: Record<string, Library>; books?: Pick<Books, 'search'>; complete: Complete };
+type Deps = { library: Library; versions?: Record<string, Library>; books?: Pick<Books, 'search'>; complete: Complete; video?: Videos };
 
 export const NOT_COVERED = "My library doesn't cover that yet.";
 const HELP =
@@ -44,6 +49,7 @@ const CRISIS = /suicid|kill(ing)? myself|end(ing)? (it all|my (own )?life)|tak(e
 const prompt = (name: string) => readFileSync(join(import.meta.dirname, '..', 'prompts', name), 'utf8');
 const SYSTEM = prompt('chat.md');
 const SUGGEST = prompt('suggest.md');
+const NOTES = prompt('notes.md');
 const REFS_SCHEMA = {
   type: 'object',
   properties: { refs: { type: 'array', items: { type: 'string' } } },
@@ -70,7 +76,10 @@ type Cited = { verses: Verse[]; sources: Excerpt[] };
 const BOOK_TAG = /^B\d+$/;
 
 /** The verses and book excerpts an answer cites, or what is wrong with its citations. */
-function check(answer: string, listed: { verses: string[]; books: string[] }, shown: Verse[], excerpts: Excerpt[], library: Library): Cited | string {
+function check(
+  answer: string, listed: { verses: string[]; books: string[] }, shown: Verse[], excerpts: Excerpt[], library: Library,
+  rules: { anyChapter?: boolean; verseOptional?: boolean } = {},
+): Cited | string {
   const text = answer.replace(/[‐-―]/g, '-');
   // Models put [B1] in the verse list now and then; it's still a book.
   const isTag = (r: string) => BOOK_TAG.test(r.trim());
@@ -92,13 +101,13 @@ function check(answer: string, listed: { verses: string[]; books: string[] }, sh
     if (!excerpts[n - 1]) return `${tag} is not one of the book excerpts you were given.`;
     sources.set(n, excerpts[n - 1]);
   }
-  if (!cited.size) return 'It cited no verse. List the verses you used, and cite them in square brackets like [John 15:4].';
+  if (!cited.size && !rules.verseOptional) return 'It cited no verse. List the verses you used, and cite them in square brackets like [John 15:4].';
   // A chapter:verse left over is a citation that couldn't be checked.
   const rest = text.replace(REF, '');
   if (/\d+:\d+/.test(rest)) return 'Write every citation in full, as Book C:V.';
   const chapterOf = (ref: string) => ref.replace(/:\d+$/, '');
   const shownChapters = new Set(shown.map((v) => chapterOf(v.ref)));
-  for (const [whole, book, chapter] of rest.matchAll(CHAPTER)) {
+  for (const [whole, book, chapter] of rules.anyChapter ? [] : rest.matchAll(CHAPTER)) {
     const first = library.expand(`${book} ${chapter}:1`)[0];
     if (first && !shownChapters.has(chapterOf(first.ref))) return `${whole} names a whole chapter you were not shown. Cite verses you were given.`;
   }
@@ -375,7 +384,73 @@ export async function chat(messages: Msg[], deps: Deps, options: Options = {}, o
   // No model here: it once told a person who wanted to die about longing for a heavenly home.
   const library = deps.versions?.[options.version ?? ''] ?? deps.library;
   if (crisis) return { answer: HELP, verses: COMFORT.flatMap((r) => library.expand(r)), sources: [], covered: false, crisis, version: library.version };
+  const id = deps.video ? youtubeId(messages.at(-1)!.content) : null;
+  if (id) return { ...(await notesFrom(messages, id, deps, options, onEvent)), crisis, version: library.version };
   return { ...(await answerFrom(messages, deps, options, onEvent)), crisis, version: library.version };
+}
+
+/**
+ * Notes on a sermon from YouTube, or an answer about it: from its transcript only, points marked with the
+ * time they start ([12:30]), verses checked like any answer's.
+ */
+async function notesFrom(messages: Msg[], id: string, deps: Deps, options: Options, onEvent?: (e: ChatEvent) => void) {
+  const library = deps.versions?.[options.version ?? ''] ?? deps.library;
+  const { complete } = deps;
+  let video: Video;
+  try {
+    video = await deps.video!(id, onEvent);
+  } catch (e) {
+    if (!(e instanceof NotApproved)) throw e;
+    return {
+      answer: `For now Lamp takes notes on sermons from ${channelNames().join(', ')}. "${e.title}" is from ${e.channel}.`,
+      verses: [] as Verse[], sources: [] as Excerpt[], covered: false,
+    };
+  }
+  const asked = messages.at(-1)!.content.replace(/\S*(youtube\.com|youtu\.be)\S*/g, '').trim();
+  const system = NOTES +
+    (options.language && options.language !== 'English' ? `\n- Write in ${options.language}. Keep every citation and time exactly as given.` : '');
+  const transcript = transcriptText(video);
+  const user = `Sermon: ${video.title} (${video.channel}, ${clock(video.duration)})\n\nTranscript:\n${transcript}\n\nThe reader: ${asked || 'Notes on this sermon, please.'}`;
+  // Times look like chapter:verse to the citation repairs, so they're set aside while those run: [0:35] -> ⟦0.35⟧.
+  const hide = (t: string) => t.replace(/\[(\d{1,2}(?::\d{2}){1,2})\]/g, (_, time: string) => `⟦${time.replace(/:/g, '.')}⟧`);
+  const show = (t: string) => t.replace(/⟦([\d.]+)⟧/g, (_, time: string) => `[${time.replace(/\./g, ':')}]`);
+  const seconds = (time: string) => time.split('.').reduce((total, part) => total * 60 + Number(part), 0);
+
+  let problem = '';
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt > 0) {
+      console.warn(`Notes rejected, writing again: ${problem || 'the reply was not the JSON asked for'}`);
+      onEvent?.({ status: 'rewriting' });
+    }
+    let sent = '';
+    const onText = onEvent && ((soFar: string) => {
+      const text = answerSoFar(soFar);
+      if (text.length > sent.length && text.startsWith(sent)) onEvent({ delta: text.slice(sent.length) });
+      sent = text;
+    });
+    const raw = await complete(system, user + (problem && `\n\nYour last notes were rejected: ${problem}`), SCHEMA, onText);
+    let reply;
+    try { reply = JSON.parse(raw); } catch { continue; }
+    if (typeof reply?.answer !== 'string' || !reply.answer.trim()) continue;
+    const text = fullNames(renumber(fullRefs(hide(reply.answer)), [], library), library);
+    const late = [...text.matchAll(/⟦([\d.]+)⟧/g)].find(([, t]) => seconds(t) > video.duration);
+    if (late) {
+      problem = `[${late[1].replace(/\./g, ':')}] is past the end of the sermon (${clock(video.duration)}). Use only times from the transcript.`;
+      continue;
+    }
+    const listed = (Array.isArray(reply.verses) ? reply.verses.map(String) : []).map((v: string) => v.match(REF)?.[0] ?? v);
+    const cited = check(text, { verses: listed, books: [] }, [], [], library, { anyChapter: true, verseOptional: true });
+    if (typeof cited === 'string') {
+      problem = cited;
+      continue;
+    }
+    return {
+      answer: show(unquote(tidy(text), [{ ref: '', text: transcript }])), verses: cited.verses, sources: [] as Excerpt[], covered: true,
+      video: { id: video.id, title: video.title, channel: video.channel, duration: video.duration },
+    };
+  }
+  console.warn(`Notes not written after a retry: ${problem}`);
+  return { answer: NOT_COVERED, verses: [] as Verse[], sources: [] as Excerpt[], covered: false };
 }
 
 export function modelComplete(cfg: Config): Complete {

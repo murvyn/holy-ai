@@ -4,6 +4,7 @@ import { createServer } from './server.ts';
 import { chat, modelComplete } from './chat.ts';
 import { loadLibrary, ollamaEmbed } from './library.ts';
 import { loadBooks } from './books.ts';
+import { loadVideos } from './videos.ts';
 
 const env = process.env;
 if (!env.HOLY_API_KEY) {
@@ -56,7 +57,13 @@ const versions = Object.fromEntries((await Promise.all(
 // Christian books: every .epub in this folder. Adding or removing one rebuilds the book index.
 const books = await loadBooks({ dir: env.BOOKS_DIR ?? join(data, 'books'), embed, cacheDir: data });
 const complete = modelComplete(cfg);
+// Sermon notes from YouTube: on when a Whisper model is there (yt-dlp, ffmpeg and whisper-cli must be installed).
+const whisperModel = env.WHISPER_MODEL ?? join(content, 'models', 'ggml-base.en-q5_1.bin');
+const video = existsSync(whisperModel)
+  ? loadVideos({ dataDir: data, model: whisperModel, ytdlp: env.YTDLP, whisper: env.WHISPER_CLI, ffmpeg: env.FFMPEG })
+  : undefined;
+if (!video) console.warn(`No Whisper model at ${whisperModel}: notes on YouTube sermons are off.`);
 
-createServer(cfg, (messages, options, onEvent) => chat(messages, { library, versions: { ...versions, [library.version]: library }, books, complete }, options, onEvent)).listen(port, host, () =>
-  console.log(`Holy AI on http://${host}:${port}, model ${cfg.model} at ${cfg.modelUrl}; versions ${[library.version, ...Object.keys(versions)].join(', ')}`),
+createServer(cfg, (messages, options, onEvent) => chat(messages, { library, versions: { ...versions, [library.version]: library }, books, complete, video }, options, onEvent)).listen(port, host, () =>
+  console.log(`Holy AI on http://${host}:${port}, model ${cfg.model} at ${cfg.modelUrl}; versions ${[library.version, ...Object.keys(versions)].join(', ')}; sermon notes ${video ? 'on' : 'off'}`),
 );
