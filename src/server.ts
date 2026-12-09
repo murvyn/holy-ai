@@ -21,12 +21,29 @@ const validMessages = (m: unknown): m is Msg[] =>
   m.every((x) => (x?.role === 'user' || x?.role === 'assistant') &&
     typeof x.content === 'string' && x.content.trim() !== '' && x.content.length <= 4000);
 
+const short = (x: unknown, max: number) => typeof x === 'string' && x.length <= max;
+const many = (x: unknown, max: number, each: (y: unknown) => boolean) => x === undefined || (Array.isArray(x) && x.length <= max && x.every(each));
+
+/** What the Quiet Time app is reading: its reference, each verse's original words, a few cross-references. */
+const validPassage = (p: unknown) => {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return false;
+  const { ref, words, crossRefs } = p as Record<string, unknown>;
+  const word = (w: unknown) => !!w && typeof w === 'object' &&
+    ['strongs', 'surface', 'translit', 'gloss'].every((k) => short((w as Record<string, unknown>)[k], 200));
+  return short(ref, 60) &&
+    many(words, 200, (v) => !!v && typeof v === 'object' && Number.isInteger((v as { verse: unknown }).verse) &&
+      many((v as { words: unknown }).words, 100, word)) &&
+    many(crossRefs, 20, (r) => short(r, 60));
+};
+
 /** Lamp's settings: each optional, each checked. An unknown version is fine; the main one answers instead. */
 const validOptions = (o: unknown): o is Options => {
   if (o === undefined) return true;
   if (!o || typeof o !== 'object' || Array.isArray(o)) return false;
-  const { version, books, about, length, language } = o as Record<string, unknown>;
+  const { version, books, about, length, language, passage, history } = o as Record<string, unknown>;
   return (version === undefined || (typeof version === 'string' && /^[A-Z]{2,6}$/.test(version))) &&
+    (passage === undefined || validPassage(passage)) &&
+    (history === undefined || (Array.isArray(history) && history.length <= 30 && history.every((h) => short(h, 60)))) &&
     (books === undefined || typeof books === 'boolean') &&
     (about === undefined || (typeof about === 'string' && about.length <= 500)) &&
     (length === undefined || length === 'short' || length === 'detailed') &&

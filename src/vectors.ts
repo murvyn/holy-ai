@@ -47,14 +47,16 @@ export async function vectorIndex(texts: string[], embed: Embed, cache: string) 
   const dim = texts.length ? vectors.length / texts.length : 0;
   if (!Number.isInteger(dim)) throw new Error(`${cache} doesn't match its texts. Delete it and restart.`);
 
-  return async (query: string, k: number): Promise<number[]> => {
+  /** `only`: when given, just the texts it accepts are scored (a reader's recent chapters, say). */
+  return async (query: string, k: number, only?: (i: number) => boolean): Promise<number[]> => {
     if (!texts.length) return [];
     const q = normalise((await embed([`search_query: ${query}`]))[0]);
     // ponytail: brute-force scan; switch to an ANN index if the library passes ~500k chunks
-    const scores = texts.map((_, i) => {
+    const scores = texts.flatMap((_, i) => {
+      if (only && !only(i)) return [];
       let s = 0;
       for (let d = 0; d < dim; d++) s += q[d] * vectors[i * dim + d];
-      return [s, i];
+      return [[s, i]];
     });
     return scores.sort((a, b) => b[0] - a[0]).slice(0, k).map(([, i]) => i);
   };

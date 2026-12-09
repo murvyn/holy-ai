@@ -483,3 +483,34 @@ test('shorthand citations are written in full: a bare verse in brackets, a bare 
   assert.equal(r.answer, 'Good comes [Romans 8:28, Romans 8:29]. Paul goes on in Romans 8:29 to say more.');
   assert.equal(m.calls, 1);
 });
+
+// ---- Asking about a passage (the Quiet Time app's Ask) ----
+
+const agape = { strongs: 'G25', surface: 'ἀγαπῶσιν', translit: 'agapōsin', gloss: 'love' };
+const asking = { ref: 'Romans 8:28-29', words: [{ verse: 28, words: [agape] }], crossRefs: ['I John 4:8'] };
+
+test('a passage being read is in front of the model, with its original words and cross-references', async () => {
+  const { seen } = await see(yes('Good comes to those who love Him [Romans 8:28].'), { passage: asking });
+  assert.match(seen.user, /Romans 8:28 God works all things together for good\./);
+  assert.match(seen.user, /I John 4:8 God is love\./);
+  assert.match(seen.user, /Original words in Romans 8:28-29:\n28: agapōsin \(G25\) ἀγαπῶσιν, "love"/);
+  assert.match(seen.user, /The reader is looking at Romans 8:28-29\./);
+  assert.match(seen.system, /G25/);
+});
+
+test("an original word must be one it was given", async () => {
+  const good = await see(yes('To love, agapōsin (G25), is the word here [Romans 8:28].'), { passage: asking });
+  assert.equal(good.seen.calls, 1);
+  const { r, seen } = await see(yes('The word is phileō (G5368) [Romans 8:28].'), { passage: asking });
+  assert.equal(seen.calls, 2); // sent back once, then given up
+  assert.equal(r.covered, false);
+});
+
+test("the reader's recent reading is searched, and a passage from it offered", async () => {
+  let asked: string[] | undefined;
+  const recent: Library = { ...library, search: async (_q, _k, chapters) => (chapters ? ((asked = chapters), [[found[3]]]) : [[found[0]]]) };
+  const { seen } = await see(yes('Love [I John 4:8].'), { history: ['I John 4', 'Psalms 23'] }, { library: recent });
+  assert.deepEqual(asked, ['I John 4', 'Psalms 23']);
+  assert.match(seen.user, /From the reader's recent reading:\n\nI John 4:8 God is love\./);
+  assert.match(seen.system, /recent reading/);
+});

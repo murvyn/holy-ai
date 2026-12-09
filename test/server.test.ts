@@ -203,3 +203,25 @@ test('chat address: stream:true sends what it is doing, then the reply, as lines
   assert.deepEqual(lines.slice(0, 2), [{ status: 'searching' }, { delta: 'Peace ' }]);
   assert.equal(lines.at(-1).reply.answer, 'Peace [John 14:27].');
 });
+
+test('chat address: a passage and recent reading are checked like any option', async (t) => {
+  let got: unknown;
+  const s = createServer(cfg('http://127.0.0.1:1/v1'), async (_m, options) => {
+    got = options;
+    return { answer: 'Peace [John 14:27].', verses: [], sources: [], covered: true, crisis: false, version: 'KJV' };
+  });
+  await new Promise<void>((r) => s.listen(0, r));
+  t.after(() => s.close());
+  const url = `http://127.0.0.1:${(s.address() as AddressInfo).port}/v1/chat`;
+  const post = (options: unknown) =>
+    fetch(url, { method: 'POST', headers: { authorization: 'Bearer secret' }, body: JSON.stringify({ messages: [{ role: 'user', content: 'Why?' }], options }) });
+  const word = { strongs: 'G25', surface: 'ἀγαπῶσιν', translit: 'agapōsin', gloss: 'love' };
+  const good = { version: 'KJV', passage: { ref: 'Romans 8:28-30', words: [{ verse: 28, words: [word] }], crossRefs: ['1 John 4:8'] }, history: ['John 3'] };
+  assert.equal((await post(good)).status, 200);
+  assert.deepEqual(got, good);
+  for (const bad of [
+    { passage: 'Romans 8' }, { passage: { ref: 'x'.repeat(61) } }, { passage: { ref: 'Romans 8:28', words: [{ verse: 'a', words: [] }] } },
+    { passage: { ref: 'Romans 8:28', words: [{ verse: 28, words: [{ ...word, gloss: 5 }] }] } }, { passage: { ref: 'Romans 8:28', crossRefs: 'x' } },
+    { history: 'John 3' }, { history: Array(31).fill('John 3') },
+  ]) assert.equal((await post(bad)).status, 400, JSON.stringify(bad).slice(0, 80));
+});

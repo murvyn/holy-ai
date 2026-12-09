@@ -31,7 +31,7 @@ const library = await loadLibrary({
 });
 // Other versions only supply verse text: search runs on the main one.
 const versions = Object.fromEntries(await Promise.all(
-  (env.HOLY_VERSIONS ?? 'ASV,NHEB,YLT').split(',').map((v) => v.trim()).filter((v) => v && v !== library.version)
+  (env.HOLY_VERSIONS ?? 'ASV,NHEB,YLT,KJV').split(',').map((v) => v.trim()).filter((v) => v && v !== library.version)
     .map(async (version) => [version, await loadLibrary({ content: env.QT_CONTENT ?? '/Users/marvin/Documents/code/the-quiet-time/content', version, cacheDir: data })]),
 ));
 // Christian books: every .epub in this folder. Adding or removing one rebuilds the book index.

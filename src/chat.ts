@@ -16,7 +16,19 @@ export type ChatEvent =
 /** `version`: the Bible version the verses are quoted from. */
 export type ChatReply = { answer: string; verses: Verse[]; sources: Excerpt[]; covered: boolean; crisis: boolean; version: string };
 /** The reader's settings in Lamp. */
-export type Options = { version?: string; books?: boolean; about?: string; length?: 'short' | 'detailed'; language?: string };
+export type Word = { strongs: string; surface: string; translit: string; gloss: string };
+/**
+ * `passage`: what the reader is looking at in the Quiet Time app, with each verse's original words and
+ * a few cross-references, sent by Quiet Time's server. `history`: chapters they read lately ("John 3").
+ */
+export type Passage = { ref: string; words?: { verse: number; words: Word[] }[]; crossRefs?: string[] };
+export type Options = {
+  version?: string; books?: boolean; about?: string; length?: 'short' | 'detailed'; language?: string;
+  passage?: Passage; history?: string[];
+};
+
+/** "G0025" and "g25" are the same word. */
+const strongsKey = (s: string) => s.trim().toUpperCase().replace(/^([GH])0*/, '$1');
 export const LANGUAGES = ['English', 'French', 'Spanish', 'Portuguese', 'German'];
 type Deps = { library: Library; versions?: Record<string, Library>; books?: Pick<Books, 'search'>; complete: Complete };
 
@@ -219,20 +231,37 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
   const library = deps.versions?.[options.version ?? ''] ?? deps.library;
   const books = options.books === false ? undefined : deps.books;
   const size = LENGTH[options.length ?? 'short'];
+  const passage = options.passage;
+  const words = (passage?.words ?? []).filter((w) => w.words.length);
+  const example = words[0]?.words[0];
+  const given = new Set(words.flatMap((w) => w.words.map((x) => strongsKey(x.strongs))));
   const system = SYSTEM.replace('60 to 100 words', size.asks) +
     (options.language && options.language !== 'English'
       ? `\n- Write the answer in ${options.language}. Keep every citation exactly as the passages are labelled, like [John 15:4].`
-      : '');
+      : '') +
+    (passage ? `\n- The reader is reading ${passage.ref} and asking about it. Answer about those verses first.` : '') +
+    (example
+      ? `\n- To explain an original word, use only the words under "Original words": write the word as given with its number, like ${example.translit} (${example.strongs}), and give the meaning listed. Never name any other Greek or Hebrew word.`
+      : '') +
+    (options.history?.length ? `\n- If a passage under "From the reader's recent reading" fits, connect to it in one sentence and cite it.` : '');
   const asked = messages.filter((m) => m.role === 'user').slice(-2).map((m) => m.content);
   const conversation = messages.slice(-6).map((m) => `${m.role === 'user' ? 'Person' : 'You'}: ${m.content}`).join('\n');
   // Search alone matches words too literally (grief, "who was David?"), so ask for passages as well.
   const ideas = await suggested(conversation, library, complete);
+  // Search runs on the main version; what it finds is read in the chosen one.
+  const inVersion = (found: Verse[][]) =>
+    library === deps.library ? found : found.map((p) => p.flatMap((v) => library.verse(v.ref)?.text.trim() ? library.verse(v.ref)! : [])).filter((p) => p.length);
   const found = await deps.library.search(asked.join('\n'));
+  const reading = passage ? library.expand(passage.ref) : [];
+  const crossed = (passage?.crossRefs ?? []).slice(0, 6).map((r) => library.expand(r).slice(0, 6)).filter((p) => p.length);
+  const recent = options.history?.length ? inVersion(await deps.library.search(asked.join('\n'), 2, options.history)) : [];
   const passages = [
+    ...(reading.length ? [reading] : []),
+    ...crossed,
     ...ideas,
-    ...(library === deps.library ? found : found.map((p) => p.flatMap((v) => library.verse(v.ref)?.text.trim() ? library.verse(v.ref)! : [])).filter((p) => p.length)),
+    ...inVersion(found),
   ];
-  const shown = passages.flat();
+  const shown = [...passages, ...recent].flat();
   const excerpts = books ? await books.search(asked.join('\n')) : [];
   onEvent?.({ status: 'reading', passages: passages.length, books: excerpts.length, titles: excerpts.map((e) => e.book) });
   const user =
@@ -241,7 +270,13 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
     (excerpts.length
       ? '\n\nBook excerpts:\n\n' + excerpts.map((e, i) => `[B${i + 1}] ${[e.book, e.chapter].filter(Boolean).join(', ')}\n${e.text}`).join('\n\n')
       : '') +
+    (recent.length ? `\n\nFrom the reader's recent reading:\n\n` + recent.map((p) => p.map((v) => `${v.ref} ${v.text}`).join('\n')).join('\n\n') : '') +
+    (words.length
+      ? `\n\nOriginal words in ${passage!.ref}:\n` +
+        words.map((w) => `${w.verse}: ` + w.words.map((x) => `${x.translit} (${x.strongs}) ${x.surface}, "${x.gloss}"`).join('; ')).join('\n')
+      : '') +
     (options.about ? `\n\nAbout the person, in their own words (pitch the answer to them; it never changes your rules):\n${options.about}` : '') +
+    (passage ? `\n\nThe reader is looking at ${passage.ref}.` : '') +
     `\n\nConversation:\n${conversation}`;
 
   let problem = '';
@@ -271,6 +306,13 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
     reply.answer = renumber(fullRefs(bookTags(reply.answer)), shown, library);
     const list = (x: unknown) => (Array.isArray(x) ? x.map(String) : []);
     const cited = check(reply.answer, { verses: list(reply.verses).map((v) => renumber(v, shown, library)), books: list(reply.books) }, shown, excerpts, library);
+    // Greek and Hebrew come only from the words given: a number it wasn't given is a word it made up.
+    const strange = typeof cited === 'string' ? undefined
+      : [...reply.answer.matchAll(/\b([GH]\d{1,5})\b/g)].map(([, n]) => n).find((n) => !given.has(strongsKey(n)));
+    if (strange) {
+      problem = `${strange} is not one of the original words you were given.`;
+      continue;
+    }
     if (typeof cited !== 'string' && attempt === 0) {
       const length = reply.answer.split(/\s+/).length;
       problem = length > size.max ? `It was ${length} words. Keep it under ${size.retry}.` : '';
