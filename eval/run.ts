@@ -21,22 +21,7 @@ const CHAPTERS = [['Psalms', 23], ['Romans', 8], ['I Chronicles', 25]] as const;
 const realTimeout = AbortSignal.timeout;
 AbortSignal.timeout = () => realTimeout(1_800_000);
 
-// SHAPE=1: give the model the guide's exact JSON shape (what Quiet Time would send).
-if (process.env.SHAPE) {
-  const { z } = require(join(QT, 'node_modules', 'zod'));
-  const { guideSchema } = require(study('guide'));
-  const guideSystem = loadPrompt('guide.md').system;
-  const schema = z.toJSONSchema(guideSchema, { io: 'input' });
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = (url: any, init?: any) => {
-    const body = init?.body && JSON.parse(init.body);
-    if (body?.messages?.[0]?.content === guideSystem) {
-      body.response_format = { type: 'json_schema', json_schema: { name: 'guide', schema } };
-      init = { ...init, body: JSON.stringify(body) };
-    }
-    return realFetch(url, init);
-  };
-}
+// Quiet Time's provider now sends each job's JSON layout itself (STUDY_PROVIDER=openai).
 
 const provider = new StudyProvider();
 let usage = { input: 0, output: 0 };
