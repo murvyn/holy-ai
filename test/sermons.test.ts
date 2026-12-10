@@ -65,3 +65,26 @@ test('one sermon: download, cut into 30-minute pieces, transcribe each, save, de
   assert.equal(existsSync(join(dir, 'tmp', 'abc.m4a')), false);
   assert.equal(existsSync(join(dir, 'tmp', 'abc-000.mp3')), false);
 });
+
+test('a piece that fails to upload is tried again, twice; the error says why', async () => {
+  const { hostedWhisper } = await import('../src/sermons.ts');
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const f = join(mkdtempSync(join(tmpdir(), 'holy-piece-')), 'p.mp3');
+  writeFileSync(f, 'x');
+  const real = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls++;
+    if (calls < 3) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
+    return new Response(JSON.stringify({ segments: [{ start: 0, text: 'Amen.' }] }));
+  }) as typeof fetch;
+  try {
+    const t = hostedWhisper({ url: 'http://x', key: 'k', retryMs: 0 });
+    assert.deepEqual(await t(f), [{ start: 0, text: 'Amen.' }]);
+    assert.equal(calls, 3);
+    calls = -10;
+    await assert.rejects(t(f), /ECONNRESET/);
+  } finally {
+    globalThis.fetch = real;
+  }
+});

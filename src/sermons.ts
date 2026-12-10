@@ -85,9 +85,12 @@ export async function collectOne(v: Queued, deps: { dataDir: string; run?: Run; 
   }
 }
 
-/** DeepInfra's Whisper (OpenAI-style audio endpoint), timed segments. */
-export function hostedWhisper(cfg: { url: string; key: string; model?: string }) {
-  return async (file: string): Promise<Segment[]> => {
+/**
+ * DeepInfra's Whisper (OpenAI-style audio endpoint), timed segments. A piece is tried three times:
+ * one dropped upload shouldn't cost a four-hour sermon. The error names the network's own reason.
+ */
+export function hostedWhisper(cfg: { url: string; key: string; model?: string; retryMs?: number }) {
+  const once = async (file: string): Promise<Segment[]> => {
     const form = new FormData();
     form.set('model', cfg.model ?? 'openai/whisper-large-v3-turbo');
     form.set('response_format', 'verbose_json');
@@ -98,5 +101,16 @@ export function hostedWhisper(cfg: { url: string; key: string; model?: string })
     if (!res.ok) throw new Error(`Whisper host ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const { segments } = (await res.json()) as { segments: { start: number; text: string }[] };
     return segments.map((s) => ({ start: s.start, text: s.text }));
+  };
+  return async (file: string): Promise<Segment[]> => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await once(file);
+      } catch (e) {
+        const cause = (e as { cause?: { code?: string; message?: string } }).cause;
+        if (attempt >= 3) throw new Error(`${(e as Error).message}${cause ? ` (${cause.code ?? cause.message})` : ''}`);
+        await new Promise((r) => setTimeout(r, (cfg.retryMs ?? 10_000) * attempt));
+      }
+    }
   };
 }
