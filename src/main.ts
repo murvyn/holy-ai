@@ -6,6 +6,7 @@ import { loadLibrary, ollamaEmbed } from './library.ts';
 import { openaiEmbed } from './vectors.ts';
 import { loadBooks } from './books.ts';
 import { loadVideos } from './videos.ts';
+import { loadSermonLibrary } from './sermons.ts';
 
 const env = process.env;
 if (!env.HOLY_API_KEY) {
@@ -61,6 +62,10 @@ const versions = Object.fromEntries((await Promise.all(
 )).flat());
 // Christian books: every .epub in this folder. Adding or removing one rebuilds the book index.
 const books = await loadBooks({ dir: env.BOOKS_DIR ?? join(data, 'books'), embed, cacheDir: data });
+// The sermon library (scripts/collect-sermons.ts fills DATA_DIR/videos): indexed in the background,
+// new sermons taken in every 10 minutes. SERMON_MIN_SCORE keeps loosely related moments out.
+const sermons = await loadSermonLibrary({ dir: join(data, 'videos'), embed, minScore: Number(env.SERMON_MIN_SCORE ?? 0.7), wait: false });
+setInterval(() => void sermons.refresh(), 10 * 60_000).unref();
 const complete = modelComplete(cfg);
 // Sermon notes from YouTube: on when a Whisper model is there (yt-dlp, ffmpeg and whisper-cli must be installed).
 const whisperModel = env.WHISPER_MODEL ?? join(content, 'models', 'ggml-base.en-q5_1.bin');
@@ -69,6 +74,6 @@ const video = existsSync(whisperModel)
   : undefined;
 if (!video) console.warn(`No Whisper model at ${whisperModel}: notes on YouTube sermons are off.`);
 
-createServer(cfg, (messages, options, onEvent) => chat(messages, { library, versions: { ...versions, [library.version]: library }, books, complete, video }, options, onEvent)).listen(port, host, () =>
+createServer(cfg, (messages, options, onEvent) => chat(messages, { library, versions: { ...versions, [library.version]: library }, books, sermons, complete, video }, options, onEvent)).listen(port, host, () =>
   console.log(`Holy AI on http://${host}:${port}, model ${cfg.model} at ${cfg.modelUrl}; versions ${[library.version, ...Object.keys(versions)].join(', ')}; sermon notes ${video ? 'on' : 'off'}`),
 );

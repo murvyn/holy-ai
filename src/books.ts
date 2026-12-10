@@ -6,7 +6,8 @@ import { vectorIndex, type Embed } from './vectors.ts';
 
 export type Book = { title: string; chapters: { name: string; paragraphs: string[] }[] };
 /** `url`: where anyone can get the whole book, free. */
-export type Excerpt = { book: string; chapter: string; text: string; url?: string };
+/** `kind: 'sermon'`: a moment in a sermon (book = its title, url = YouTube at that minute). */
+export type Excerpt = { book: string; chapter: string; text: string; url?: string; kind?: 'sermon' };
 export type Books = { search(query: string, k?: number): Promise<Excerpt[]> };
 
 /**

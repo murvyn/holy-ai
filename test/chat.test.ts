@@ -379,6 +379,20 @@ test('an unknown version falls back to the main one', async () => {
   assert.deepEqual(r.verses, [found[0]]);
 });
 
+const moment = { book: 'How To Wait On God', chapter: 'Dag Heward-Mills, 10:30', text: 'Wait, and do not be faithless.', url: 'https://www.youtube.com/watch?v=abc&t=630s', kind: 'sermon' as const };
+const sermons = { search: async () => [moment] };
+
+test('sermon moments come after the book excerpts, labelled as sermons, and can be cited like a book', async () => {
+  const { r, seen } = await see(yes('Stay close [John 15:4] and wait on Him [B3].'), {}, { sermons });
+  assert.match(seen.user, /\[B3\] Sermon: How To Wait On God, Dag Heward-Mills, 10:30\nWait, and do not be faithless\./);
+  assert.deepEqual(r.sources.at(-1), moment);
+});
+
+test('books turned off: no sermons either', async () => {
+  const { seen } = await see(yes('Stay close [John 15:4].'), { books: false }, { sermons });
+  assert.doesNotMatch(seen.user, /Sermon:/);
+});
+
 test('books turned off: the model sees no excerpts', async () => {
   const { seen } = await see(yes('Stay close [John 15:4].'), { books: false });
   assert.doesNotMatch(seen.user, /Book excerpts/);
