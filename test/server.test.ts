@@ -29,7 +29,7 @@ let down: http.Server;
 let downBase = '';
 
 const cfg = (modelUrl: string): Config => ({
-  apiKey: 'secret', modelUrl, modelKey: 'host-key', model: 'gpt-oss:20b', reasoning: 'low',
+  apiKey: 'secret', modelUrl, modelKey: 'host-key', model: 'gpt-oss:20b', reasoning: 'low', otherModels: ['deepseek-ai/DeepSeek-V4.1-Flash'],
 });
 
 before(async () => {
@@ -73,6 +73,13 @@ test('forwards to the configured model with low reasoning and the host key', asy
   assert.equal(seen!.body.reasoning_effort, 'low');
   assert.deepEqual(seen!.body.messages, msg.messages);
   assert.equal(seen!.auth, 'Bearer host-key');
+});
+
+test('a caller may pick one of the other allowed models, and nothing else', async () => {
+  await ask({ ...msg, model: 'deepseek-ai/DeepSeek-V4.1-Flash' });
+  assert.equal(seen!.body.model, 'deepseek-ai/DeepSeek-V4.1-Flash');
+  await ask({ ...msg, model: 'moonshotai/Kimi-K3' });
+  assert.equal(seen!.body.model, 'gpt-oss:20b');
 });
 
 test('a caller may choose its own reasoning effort', async () => {
@@ -181,7 +188,11 @@ test('chat address: answer options pass through, and bad ones are refused', asyn
   assert.deepEqual(got, good);
   assert.equal((await post(undefined)).status, 200);
   assert.deepEqual(got, {});
-  for (const bad of ['x', [], { version: 'ylt!' }, { books: 'no' }, { about: 'x'.repeat(501) }, { length: 'huge' }, { language: 'Klingon' }]) {
+  const profile = { card: 'Praying for a job', questions: ['What is grace?'] };
+  assert.equal((await post(profile)).status, 200);
+  assert.deepEqual(got, profile);
+  for (const bad of ['x', [], { version: 'ylt!' }, { books: 'no' }, { about: 'x'.repeat(501) }, { length: 'huge' }, { language: 'Klingon' },
+    { card: 'x'.repeat(401) }, { card: 3 }, { questions: ['a', 'b', 'c', 'd'] }, { questions: ['x'.repeat(121)] }, { questions: 'why' }]) {
     assert.equal((await post(bad)).status, 400, JSON.stringify(bad));
   }
 });
@@ -202,4 +213,26 @@ test('chat address: stream:true sends what it is doing, then the reply, as lines
   const lines = (await res.text()).trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(lines.slice(0, 2), [{ status: 'searching' }, { delta: 'Peace ' }]);
   assert.equal(lines.at(-1).reply.answer, 'Peace [John 14:27].');
+});
+
+test('chat address: a passage and recent reading are checked like any option', async (t) => {
+  let got: unknown;
+  const s = createServer(cfg('http://127.0.0.1:1/v1'), async (_m, options) => {
+    got = options;
+    return { answer: 'Peace [John 14:27].', verses: [], sources: [], covered: true, crisis: false, version: 'KJV' };
+  });
+  await new Promise<void>((r) => s.listen(0, r));
+  t.after(() => s.close());
+  const url = `http://127.0.0.1:${(s.address() as AddressInfo).port}/v1/chat`;
+  const post = (options: unknown) =>
+    fetch(url, { method: 'POST', headers: { authorization: 'Bearer secret' }, body: JSON.stringify({ messages: [{ role: 'user', content: 'Why?' }], options }) });
+  const word = { strongs: 'G25', surface: 'ἀγαπῶσιν', translit: 'agapōsin', gloss: 'love' };
+  const good = { version: 'KJV', passage: { ref: 'Romans 8:28-30', words: [{ verse: 28, words: [word] }], crossRefs: ['1 John 4:8'] }, history: ['John 3'] };
+  assert.equal((await post(good)).status, 200);
+  assert.deepEqual(got, good);
+  for (const bad of [
+    { passage: 'Romans 8' }, { passage: { ref: 'x'.repeat(61) } }, { passage: { ref: 'Romans 8:28', words: [{ verse: 'a', words: [] }] } },
+    { passage: { ref: 'Romans 8:28', words: [{ verse: 28, words: [{ ...word, gloss: 5 }] }] } }, { passage: { ref: 'Romans 8:28', crossRefs: 'x' } },
+    { history: 'John 3' }, { history: Array(31).fill('John 3') },
+  ]) assert.equal((await post(bad)).status, 400, JSON.stringify(bad).slice(0, 80));
 });

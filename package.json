@@ -2,9 +2,12 @@
   "name": "holy-ai",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=26" },
+  "engines": {
+    "node": ">=26"
+  },
   "scripts": {
     "start": "node src/main.ts",
-    "test": "node --test"
+    "test": "node --test",
+    "check-model": "node --env-file=.env scripts/check-model.ts"
   }
 }

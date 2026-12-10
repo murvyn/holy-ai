@@ -110,5 +110,5 @@ export async function loadBooks(opts: { dir: string; embed: Embed; cacheDir: str
     writeFileSync(`${cache}.json`, JSON.stringify(excerpts));
   }
   const nearest = await vectorIndex(excerpts.map((e) => `${e.book}. ${e.chapter}. ${e.text}`), embed, `${cache}.f32`);
-  return { search: async (query, k = 4) => (await nearest(query, k)).map((i) => withLink(excerpts[i])) };
+  return { search: async (query, k = 4) => (await nearest(query, k)).map(([i]) => withLink(excerpts[i])) };
 }

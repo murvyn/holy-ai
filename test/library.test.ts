@@ -60,3 +60,15 @@ test('a shortened book name works when only one book starts that way', async () 
   assert.equal(lib.verse('1 Joh 4:8')!.ref, 'I John 4:8');
   assert.equal(lib.verse('Ps 23:1')!.ref, 'Psalms 23:1');
 });
+
+test('search can be kept to chosen chapters, as for a reader’s recent reading', async () => {
+  const lib = await load();
+  const near = await lib.search('zzzz', 1, ['Psalms 23']);
+  assert.ok(near.flat().every((v) => v.ref.startsWith('Psalms 23:')));
+  assert.equal((await lib.search('zzzz', 1, ['1 John 4']))[0].some((v) => v.ref === 'I John 4:8'), true);
+});
+
+test('the KJV is read from Quiet Time’s content/kjv, book by book', async () => {
+  const kjv = await loadLibrary({ content, version: 'KJV', cacheDir });
+  assert.deepEqual(kjv.verse('I John 4:8'), { ref: '1 John 4:8', text: 'He that loveth not knoweth not God; for God is love.' });
+});

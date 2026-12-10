@@ -8,10 +8,16 @@ export type Config = {
   /** OpenAI-style base URL of the model host, e.g. Ollama's http://127.0.0.1:11434/v1 */
   modelUrl: string;
   modelKey?: string;
-  /** The one model every request runs on, whatever the caller names. */
+  /** The model every request runs on, unless the caller names one of `otherModels`. */
   model: string;
+  /** Other models a caller may pick on the same host (HOLY_OTHER_MODELS), e.g. a stronger one for heavy jobs. */
+  otherModels?: string[];
   /** Default reasoning effort; low keeps thinking from eating the reply budget. */
   reasoning: string;
+  /** First wait before retrying a busy or failing model host, doubled each time (tests set 0). */
+  retryMs?: number;
+  /** Told each wait, in ms, before it happens (for logs and tests). */
+  onWait?: (ms: number) => void;
 };
 
 const MAX_BODY = 5 * 1024 * 1024;
@@ -21,14 +27,33 @@ const validMessages = (m: unknown): m is Msg[] =>
   m.every((x) => (x?.role === 'user' || x?.role === 'assistant') &&
     typeof x.content === 'string' && x.content.trim() !== '' && x.content.length <= 4000);
 
+const short = (x: unknown, max: number) => typeof x === 'string' && x.length <= max;
+const many = (x: unknown, max: number, each: (y: unknown) => boolean) => x === undefined || (Array.isArray(x) && x.length <= max && x.every(each));
+
+/** What the Quiet Time app is reading: its reference, each verse's original words, a few cross-references. */
+const validPassage = (p: unknown) => {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return false;
+  const { ref, words, crossRefs } = p as Record<string, unknown>;
+  const word = (w: unknown) => !!w && typeof w === 'object' &&
+    ['strongs', 'surface', 'translit', 'gloss'].every((k) => short((w as Record<string, unknown>)[k], 200));
+  return short(ref, 60) &&
+    many(words, 200, (v) => !!v && typeof v === 'object' && Number.isInteger((v as { verse: unknown }).verse) &&
+      many((v as { words: unknown }).words, 100, word)) &&
+    many(crossRefs, 20, (r) => short(r, 60));
+};
+
 /** Lamp's settings: each optional, each checked. An unknown version is fine; the main one answers instead. */
 const validOptions = (o: unknown): o is Options => {
   if (o === undefined) return true;
   if (!o || typeof o !== 'object' || Array.isArray(o)) return false;
-  const { version, books, about, length, language } = o as Record<string, unknown>;
+  const { version, books, about, length, language, passage, history, card, questions } = o as Record<string, unknown>;
   return (version === undefined || (typeof version === 'string' && /^[A-Z]{2,6}$/.test(version))) &&
+    (passage === undefined || validPassage(passage)) &&
+    (history === undefined || (Array.isArray(history) && history.length <= 30 && history.every((h) => short(h, 60)))) &&
     (books === undefined || typeof books === 'boolean') &&
     (about === undefined || (typeof about === 'string' && about.length <= 500)) &&
+    (card === undefined || (typeof card === 'string' && card.length <= 400)) &&
+    (questions === undefined || (Array.isArray(questions) && questions.length <= 3 && questions.every((q) => short(q, 120)))) &&
     (length === undefined || length === 'short' || length === 'detailed') &&
     (language === undefined || LANGUAGES.includes(language as string));
 };
@@ -108,7 +133,7 @@ export function createServer(cfg: Config, chat?: (messages: Msg[], options: Opti
       }
     }
 
-    body.model = cfg.model;
+    if (!cfg.otherModels?.includes(body.model)) body.model = cfg.model;
     body.reasoning_effort ??= cfg.reasoning;
 
     // A caller that hangs up stops the model too, so nothing runs for nobody.
