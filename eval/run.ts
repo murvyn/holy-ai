@@ -7,14 +7,23 @@ import { join } from 'node:path';
 
 const QT = process.cwd(); // Quiet Time's server/
 const study = (f: string) => join(QT, 'src', 'study', f);
-const { StudyProvider, verify, loadPrompt } = require(study('provider'));
+const { StudyProvider, verify, loadPrompt, JOBS } = require(study('provider'));
+// EVAL_TOKENS_X=2: every job may write twice as much (a model that runs out of room mid-reply).
+for (const job of Object.values(JOBS) as { maxTokens: number }[]) job.maxTokens *= Number(process.env.EVAL_TOKENS_X ?? 1);
 const { parseGuide, verifyGuide } = require(study('guide'));
 const { lean, unreal } = require(study('guide.service'));
 
-const OUT = join(__dirname, 'out');
+const OUT = process.env.EVAL_OUT ?? join(__dirname, 'out');
 const NOTES = join(QT, '..', 'content', 'grounding', 'notes');
 const PROD_TIMEOUT_S = 180;
-const CHAPTERS = [['Psalms', 23], ['Romans', 8], ['I Chronicles', 25]] as const;
+// EVAL_CHAPTERS="Genesis 1;Romans 8" picks chapters (their grounding must be built).
+const CHAPTERS: (readonly [string, number])[] = process.env.EVAL_CHAPTERS
+  ? process.env.EVAL_CHAPTERS.split(';').map((c) => [c.trim().replace(/ \d+$/, ''), Number(c.trim().match(/\d+$/)![0])] as const)
+  : [['Psalms', 23], ['Romans', 8], ['I Chronicles', 25]];
+// EVAL_PROFILE=1: guides get a sample reader, as a real member's guide does.
+const READER = process.env.EVAL_PROFILE
+  ? { history: ['Psalms 23', 'Matthew 6'], profile: { about: 'Teacher, married, two kids.', card: 'Lost their job last month and worried about money. New to reading the Bible daily; likes short, practical answers.', questions: ['How do I keep trusting God?', 'What does Matthew 6 say about worry?'] } }
+  : { history: [] as string[] };
 
 // Quiet Time gives up after 180 s. Let calls run longer here so we still see the answer,
 // and flag anything that would have timed out.
@@ -25,15 +34,17 @@ AbortSignal.timeout = () => realTimeout(1_800_000);
 
 const provider = new StudyProvider();
 let usage = { input: 0, output: 0 };
-const call = provider.callKimi.bind(provider);
-provider.callKimi = async (...a: unknown[]) => { const r = await call(...a); usage = { input: r.input, output: r.output }; return r; };
+for (const name of ['callKimi', 'callOpenAI']) {
+  const call = provider[name].bind(provider);
+  provider[name] = async (...a: unknown[]) => { const r = await call(...a); usage = { input: usage.input + r.input, output: usage.output + r.output }; return r; };
+}
 
 type Row = { name: string; slug?: string; attempt: number; seconds: number; tokens: typeof usage; problems: string[]; text: string };
 const rows: Row[] = [];
 
 /** Up to two attempts, as Quiet Time does; every attempt is recorded. */
 async function run(name: string, once: () => Promise<{ problems: string[]; text: string }>, slug?: string) {
-  if (process.env.ONLY && !name.startsWith(process.env.ONLY)) return;
+  if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return;
   for (let attempt = 1; attempt <= 2; attempt++) {
     const t = Date.now();
     usage = { input: 0, output: 0 };
@@ -41,7 +52,7 @@ async function run(name: string, once: () => Promise<{ problems: string[]; text:
     try { r = await once(); } catch (e) { r = { problems: [`failed: ${String(e).slice(0, 200)}`], text: '' }; }
     const row = { name, slug, attempt, seconds: Math.round((Date.now() - t) / 1000), tokens: usage, ...r };
     rows.push(row);
-    console.log(`${name} #${attempt}: ${row.seconds}s, ${row.problems.length ? row.problems.slice(0, 3).join('; ') : 'ok'}`);
+    console.log(`${name} #${attempt}: ${row.seconds}s, ${row.tokens.input}+${row.tokens.output} tokens, ${row.problems.length ? row.problems.slice(0, 3).join('; ') : 'ok'}`);
     writeFileSync(join(OUT, 'rows.json'), JSON.stringify(rows, null, 1));
     if (!r.problems.length) return;
   }
@@ -65,12 +76,12 @@ async function main() {
     await run(`guide ${bundle.reference}`, async () => {
       const passage = lean(bundle);
       const user = `${guidePrompt.outputSpec}\n\n---\n\nHere is the passage and what this reader has read before. ` +
-        'Use nothing outside it.\n\n```json\n' + JSON.stringify({ passage, history: [] }) + '\n```';
+        'Use nothing outside it.\n\n```json\n' + JSON.stringify({ passage, ...READER }) + '\n```';
       const raw = await provider.complete(guidePrompt.system, user, 'guide');
       let guide;
       try { guide = parseGuide(raw); } catch (e) { return { problems: [`unreadable reply: ${String(e).slice(0, 120)}`], text: raw }; }
       const verses = bundle.verses.map((v: { verse: number }) => v.verse);
-      return { problems: verifyGuide(guide, passage, verses, new Set()), text: JSON.stringify(guide, null, 1) };
+      return { problems: verifyGuide(guide, passage, verses, new Set(READER.history)), text: JSON.stringify(guide, null, 1) };
     });
   }
 
