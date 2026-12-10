@@ -88,3 +88,16 @@ test('a piece that fails to upload is tried again, twice; the error says why', a
     globalThis.fetch = real;
   }
 });
+
+test('songs, worship sets and short clips are not sermons', () => {
+  const rows = parseListing([
+    'a\t9\t3600\tHow To Wait On God',
+    'b\t9\t3360\tJoshua Heward-Mills Worship Collection Vol. 3',
+    'c\t9\t2400\tPraise and Worship | First Love Church',
+    'd\t9\t120\tExperience SWOLLEN SUNDAY',
+    'e\t9\t300\tStaying Faithful When Marriage Is Tested',
+    'f\t9\t1800\tInstrumental Music for Prayer',
+    'g\t9\t1800\tChoir Ministration',
+  ].join('\n'), { name: 'Dag Heward-Mills', id: 'UC1' });
+  assert.deepEqual(rows.map((r) => r.id), ['a', 'e']);
+});

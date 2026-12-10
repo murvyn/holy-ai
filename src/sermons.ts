@@ -14,6 +14,10 @@ export type Queued = { id: string; title: string; channel: string; channelId: st
 
 /** Longer is an all-night stream or a compilation, not a sermon. */
 const MAX_SECONDS = 4 * 3600;
+/** Shorter is a promo or a trailer. */
+const MIN_SECONDS = 180;
+/** Songs and worship sets: nothing to search for an answer in. */
+const NOT_A_SERMON = /\b(worship|praise|music|choir|instrumental|songs?|hymns?|ministration)\b/i;
 /** Uploads stay small: 30-minute pieces. */
 const PIECE_SECONDS = 1800;
 /** DeepInfra's openai/whisper-large-v3-turbo, per second of audio. */
@@ -26,8 +30,9 @@ export function parseListing(raw: string, channel: { name: string; id: string })
   return raw.split('\n').flatMap((line) => {
     const [id, views, duration, ...title] = line.split('\t');
     const seconds = Number(duration);
-    if (!id || !Number.isFinite(seconds) || seconds <= 0 || seconds > MAX_SECONDS) return [];
-    return [{ id, title: title.join('\t'), channel: channel.name, channelId: channel.id, views: Number(views) || 0, duration: seconds }];
+    const name = title.join('\t');
+    if (!id || !Number.isFinite(seconds) || seconds < MIN_SECONDS || seconds > MAX_SECONDS || NOT_A_SERMON.test(name)) return [];
+    return [{ id, title: name, channel: channel.name, channelId: channel.id, views: Number(views) || 0, duration: seconds }];
   });
 }
 
