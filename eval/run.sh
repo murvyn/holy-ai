@@ -9,6 +9,6 @@ set -a; . "$HOLY/.env"; set +a
 cd "$QT/server"
 STUDY_PROVIDER=openai \
 STUDY_BASE_URL=${MODEL_URL:-http://127.0.0.1:11434/v1} \
-STUDY_MODEL=${HOLY_MODEL:-gpt-oss:20b} \
+STUDY_MODEL=${EVAL_MODEL:-${HOLY_MODEL:-gpt-oss:20b}} \
 STUDY_API_KEY=${MODEL_KEY:-ollama} \
 exec npx ts-node -T -P tsconfig.json "$HOLY/eval/run.ts"
