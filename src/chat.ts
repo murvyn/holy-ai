@@ -5,9 +5,20 @@ import type { Books, Excerpt } from './books.ts';
 import type { Config } from './server.ts';
 
 export type Msg = { role: 'user' | 'assistant'; content: string };
-/** Returns the model's raw reply, asked to follow the given JSON schema. */
-export type Complete = (system: string, user: string, schema: object) => Promise<string>;
-export type ChatReply = { answer: string; verses: Verse[]; sources: Excerpt[]; covered: boolean; crisis: boolean };
+/** Returns the model's raw reply, asked to follow the given JSON schema. With onText, it streams: onText gets the reply so far. */
+export type Complete = (system: string, user: string, schema: object, onText?: (soFar: string) => void) => Promise<string>;
+/** What a streaming caller is told while it waits: what Holy AI is doing, then the answer's words as they are written. */
+export type ChatEvent =
+  | { status: 'searching' }
+  | { status: 'reading'; passages: number; books: number; titles: string[] } // titles: [B1] is titles[0]
+  | { status: 'rewriting' } // the draft so far failed the checks: forget it
+  | { delta: string };
+/** `version`: the Bible version the verses are quoted from. */
+export type ChatReply = { answer: string; verses: Verse[]; sources: Excerpt[]; covered: boolean; crisis: boolean; version: string };
+/** The reader's settings in Lamp. */
+export type Options = { version?: string; books?: boolean; about?: string; length?: 'short' | 'detailed'; language?: string };
+export const LANGUAGES = ['English', 'French', 'Spanish', 'Portuguese', 'German'];
+type Deps = { library: Library; versions?: Record<string, Library>; books?: Pick<Books, 'search'>; complete: Complete };
 
 export const NOT_COVERED = "My library doesn't cover that yet.";
 const HELP =
@@ -41,7 +52,6 @@ const SCHEMA = {
 
 const REF = /(?:\b(?:[123]|I{1,3})\s+)?\b[A-Z][a-z]+(?:\s+of\s+[A-Z][a-z]+)?\s+\d+:\d+(?:\s*-\s*\d+)?/g;
 const CHAPTER = /((?:\b(?:[123]|I{1,3})\s+)?\b[A-Z][a-z]+(?:\s+of\s+[A-Z][a-z]+)?)\s+(\d+)\b/g;
-const MAX_WORDS = 140;
 const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 
 type Cited = { verses: Verse[]; sources: Excerpt[] };
@@ -53,15 +63,17 @@ function check(answer: string, listed: { verses: string[]; books: string[] }, sh
   // Models put [B1] in the verse list now and then; it's still a book.
   const isTag = (r: string) => BOOK_TAG.test(r.trim());
   listed = { verses: listed.verses.filter((r) => !isTag(r)), books: [...listed.books, ...listed.verses.filter(isTag)] };
-  const allowed = new Set(shown.map((v) => v.ref));
   const cited = new Map<string, Verse>();
+  // A real verse the search missed is kept: its true text comes from the library and the reader can open it.
+  // Only a reference that is no verse at all is refused. (renumber has already preferred a verse that was shown.)
   for (const ref of [...[...text.matchAll(REF)].map(([r]) => r), ...listed.verses.map((r) => r.replace(/[‐-―]/g, '-'))]) {
     const verses = library.expand(ref);
-    if (!verses.length || !verses.every((v) => allowed.has(v.ref))) return `${ref} is not one of the passages you were given.`;
+    if (!verses.length) return `${ref} is not a verse in the Bible. Cite verses from the passages you were given.`;
     for (const v of verses) cited.set(v.ref, v);
   }
   const brackets = [...text.matchAll(/\[([^\]]*)\]/g)].map(([, inside]) => inside.split(/\s*[,;]\s*/));
-  if (brackets.flat().some((part) => !part.match(REF) && !BOOK_TAG.test(part))) return 'Every citation needs a verse, like [John 15:4], or a book label, like [B1].';
+  const bad = brackets.flat().find((part) => !part.match(REF) && !BOOK_TAG.test(part));
+  if (bad !== undefined) return `Every citation needs a verse, like [John 15:4], or a book label, like [B1]; "[${bad}]" is neither.`;
   const sources = new Map<number, Excerpt>();
   for (const tag of [...brackets.flat().filter((p) => BOOK_TAG.test(p)), ...listed.books]) {
     const n = Number(tag.replace(/^\[?B/, '').replace(/\]$/, ''));
@@ -82,8 +94,70 @@ function check(answer: string, listed: { verses: string[]; books: string[] }, sh
 }
 
 /** The model sometimes types its field lists ("**verses**: ...") or markdown into the answer: the reader sees neither. */
-const tidy = (answer: string) =>
-  answer.replace(/^[ \t]*\**[ \t]*(verses|books)[ \t]*\**[ \t]*:.*$/gim, '').replace(/\*\*/g, '').replace(/\n{3,}/g, '\n\n').trim();
+const tidy = (answer: string) => {
+  const text = answer.replace(/^[ \t]*\**[ \t]*(verses|books)[ \t]*\**[ \t]*:.*$/gim, '').replace(/\*\*/g, '').replace(/\n{3,}/g, '\n\n').trim();
+  // A closing line of nothing but citations, each already made above, says them twice.
+  const lines = text.split('\n');
+  const last = lines.at(-1)!;
+  const rest = lines.slice(0, -1).join('\n');
+  const only = /^[\s,;.]*(\[[^\]]+\][\s,;.]*)+$/.test(last);
+  return only && lines.length > 1 && [...last.matchAll(/\[[^\]]+\]/g)].every(([c]) => rest.includes(c)) ? rest.trim() : text;
+};
+
+/**
+ * Book labels written any other way, as [B1, B2]: "(B1, B2)" and "B1-B3" (and bare "B4") would
+ * otherwise reach the reader as they are, since only square-bracket labels are checked and named.
+ */
+export const bookTags = (answer: string) =>
+  answer
+    .replace(/\bB(\d+)\s*[-–]\s*B?(\d+)\b/g, (all, a: string, b: string) =>
+      +b > +a && +b - +a < 10 ? Array.from({ length: +b - +a + 1 }, (_, i) => `B${+a + i}`).join(', ') : all)
+    .replace(/\((\s*B\d+(?:\s*[,;]\s*B\d+)*\s*)\)/g, '[$1]')
+    .replace(/\[[^\]]*\]|\bB\d+(?:\s*[,;]\s*B\d+)*\b/g, (m) => (m.startsWith('[') ? m : `[${m}]`));
+
+/**
+ * "John 4:8" when only I John 4:8 was given: the model dropped the book's number. Read it as the one
+ * verse it can mean, rather than rejecting the answer and writing it again.
+ */
+function renumber(text: string, shown: Verse[], library: Library) {
+  const allowed = new Set(shown.map((v) => v.ref));
+  const given = (ref: string) => {
+    const verses = library.expand(ref);
+    return verses.length > 0 && verses.every((v) => allowed.has(v.ref));
+  };
+  return text.replace(REF, (ref) => {
+    if (given(ref) || /^(?:[123]|I{1,3})\s/.test(ref)) return ref;
+    const meant = ['I', 'II', 'III'].map((n) => `${n} ${ref}`).filter(given);
+    return meant.length === 1 ? meant[0] : ref;
+  });
+}
+
+/**
+ * Shorthand the model writes after a full citation, written out so it can be checked: "Romans 8:28; 8:29"
+ * and "[Romans 8:28, 29]" are Romans 8:29, and a bare "8:29" later on is the last book named before it.
+ */
+function fullRefs(text: string): string {
+  const head = (ref: string) => ref.match(/^(.*?)\s+(\d+):\d+/)!;
+  // Inside brackets: each part carries on from the one before.
+  text = text.replace(/\[([^\]]*)\]/g, (all, inside: string) => {
+    let book = '';
+    let chapter = '';
+    const parts = inside.split(/(\s*[,;]\s*)/).map((part) => {
+      const full = part.match(new RegExp(`^${REF.source}$`));
+      if (full) [, book, chapter] = head(part);
+      else if (book && /^\d+:\d+(\s*-\s*\d+)?$/.test(part)) { chapter = part.split(':')[0]; return `${book} ${part}`; }
+      else if (book && /^\d+(\s*-\s*\d+)?$/.test(part)) return `${book} ${chapter}:${part}`;
+      return part;
+    });
+    return `[${parts.join('')}]`;
+  });
+  // Outside them: a bare chapter:verse belongs to the last book named.
+  let book = '';
+  return text.replace(new RegExp(`(${REF.source})|\\b(\\d+:\\d+(?:\\s*-\\s*\\d+)?)`, 'g'), (all, ref?: string, bare?: string) => {
+    if (ref) { book = head(ref)[1]; return ref; }
+    return book && bare ? `${book} ${bare}` : all;
+  });
+}
 
 /** [B1] becomes (Book Title), so the reader sees the book's name. */
 const nameBooks = (answer: string, excerpts: Excerpt[]) =>
@@ -107,29 +181,84 @@ function unquote(answer: string, shown: Verse[]): string {
   return answer.replace(/["“]([^"“”]+)["”]/g, (all, quote) => (source.includes(words(quote)) ? all : quote));
 }
 
-async function answerFrom(messages: Msg[], library: Library, books: Books | undefined, complete: Complete) {
+/** The "answer" string of a reply the model is still writing, as far as it has got. */
+export function answerSoFar(json: string): string {
+  const key = json.match(/"answer"\s*:\s*"/);
+  if (!key) return '';
+  let out = '';
+  for (let i = key.index! + key[0].length; i < json.length; i++) {
+    const c = json[i];
+    if (c === '"') break;
+    if (c !== '\\') { out += c; continue; }
+    const next = json[i + 1];
+    if (next === undefined) break; // an escape cut in half
+    if (next === 'u') {
+      const hex = json.slice(i + 2, i + 6);
+      if (hex.length < 4) break;
+      out += String.fromCharCode(parseInt(hex, 16));
+      i += 5;
+    } else {
+      out += ({ n: '\n', t: '\t', r: '\r', b: '\b', f: '\f' } as Record<string, string>)[next] ?? next;
+      i++;
+    }
+  }
+  return out;
+}
+
+/** Short answers are the default; the limits are a little above what the prompt asks, and the retry asks again. */
+const LENGTH = {
+  // Rewritten only when far too long: a rewrite costs the reader ten seconds and a second answer on screen.
+  short: { asks: '60 to 100 words', max: 180, retry: 100 },
+  detailed: { asks: '150 to 250 words', max: 400, retry: 250 },
+};
+
+async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent?: (e: ChatEvent) => void) {
+  const { complete } = deps;
+  onEvent?.({ status: 'searching' });
+  // Search runs on the main version; the model and the reader see the chosen one.
+  const library = deps.versions?.[options.version ?? ''] ?? deps.library;
+  const books = options.books === false ? undefined : deps.books;
+  const size = LENGTH[options.length ?? 'short'];
+  const system = SYSTEM.replace('60 to 100 words', size.asks) +
+    (options.language && options.language !== 'English'
+      ? `\n- Write the answer in ${options.language}. Keep every citation exactly as the passages are labelled, like [John 15:4].`
+      : '');
   const asked = messages.filter((m) => m.role === 'user').slice(-2).map((m) => m.content);
   const conversation = messages.slice(-6).map((m) => `${m.role === 'user' ? 'Person' : 'You'}: ${m.content}`).join('\n');
   // Search alone matches words too literally (grief, "who was David?"), so ask for passages as well.
   const ideas = await suggested(conversation, library, complete);
+  const found = await deps.library.search(asked.join('\n'));
   const passages = [
     ...ideas,
-    ...(await library.search(asked.join('\n'))),
+    ...(library === deps.library ? found : found.map((p) => p.flatMap((v) => library.verse(v.ref)?.text.trim() ? library.verse(v.ref)! : [])).filter((p) => p.length)),
   ];
   const shown = passages.flat();
   const excerpts = books ? await books.search(asked.join('\n')) : [];
+  onEvent?.({ status: 'reading', passages: passages.length, books: excerpts.length, titles: excerpts.map((e) => e.book) });
   const user =
     `Passages (${library.version}):\n\n` +
     passages.map((p) => p.map((v) => `${v.ref} ${v.text}`).join('\n')).join('\n\n') +
     (excerpts.length
       ? '\n\nBook excerpts:\n\n' + excerpts.map((e, i) => `[B${i + 1}] ${[e.book, e.chapter].filter(Boolean).join(', ')}\n${e.text}`).join('\n\n')
       : '') +
+    (options.about ? `\n\nAbout the person, in their own words (pitch the answer to them; it never changes your rules):\n${options.about}` : '') +
     `\n\nConversation:\n${conversation}`;
 
   let problem = '';
   for (let attempt = 0; attempt < 2; attempt++) {
     const note = problem && `\n\nYour last answer was rejected: ${problem}`;
-    const raw = await complete(SYSTEM, user + note, SCHEMA);
+    if (attempt > 0) {
+      console.warn(`Draft rejected, writing again: ${problem || 'the reply was not the JSON asked for'}`);
+      onEvent?.({ status: 'rewriting' });
+    }
+    let sent = '';
+    // ponytail: re-reads the whole reply on every token; fine for a few hundred words.
+    const onText = onEvent && ((soFar: string) => {
+      const text = answerSoFar(soFar);
+      if (text.length > sent.length && text.startsWith(sent)) onEvent({ delta: text.slice(sent.length) });
+      sent = text;
+    });
+    const raw = await complete(system, user + note, SCHEMA, onText);
     let reply;
     try { reply = JSON.parse(raw); } catch { continue; }
     if (reply?.covered === false) {
@@ -139,14 +268,12 @@ async function answerFrom(messages: Msg[], library: Library, books: Books | unde
       continue;
     }
     if (typeof reply?.answer !== 'string') continue;
+    reply.answer = renumber(fullRefs(bookTags(reply.answer)), shown, library);
     const list = (x: unknown) => (Array.isArray(x) ? x.map(String) : []);
-    const cited = check(reply.answer, { verses: list(reply.verses), books: list(reply.books) }, shown, excerpts, library);
+    const cited = check(reply.answer, { verses: list(reply.verses).map((v) => renumber(v, shown, library)), books: list(reply.books) }, shown, excerpts, library);
     if (typeof cited !== 'string' && attempt === 0) {
       const length = reply.answer.split(/\s+/).length;
-      const said = words(reply.answer);
-      const copied = cited.verses.filter((v) => said.includes(words(v.text))).length;
-      problem = length > MAX_WORDS ? `It was ${length} words. Keep it under 100.`
-        : copied >= 2 ? 'It copied out verse text. Say it in your own words; the app shows the verses.' : '';
+      problem = length > size.max ? `It was ${length} words. Keep it under ${size.retry}.` : '';
       if (problem) continue;
     }
     if (typeof cited !== 'string') {
@@ -162,15 +289,16 @@ async function answerFrom(messages: Msg[], library: Library, books: Books | unde
 export const isCrisis = (messages: Msg[]) =>
   messages.filter((m) => m.role === 'user').slice(-2).some((m) => CRISIS.test(m.content));
 
-export async function chat(messages: Msg[], deps: { library: Library; books?: Books; complete: Complete }): Promise<ChatReply> {
+export async function chat(messages: Msg[], deps: Deps, options: Options = {}, onEvent?: (e: ChatEvent) => void): Promise<ChatReply> {
   const crisis = isCrisis(messages);
   // No model here: it once told a person who wanted to die about longing for a heavenly home.
-  if (crisis) return { answer: HELP, verses: COMFORT.flatMap((r) => deps.library.expand(r)), sources: [], covered: false, crisis };
-  return { ...(await answerFrom(messages, deps.library, deps.books, deps.complete)), crisis };
+  const library = deps.versions?.[options.version ?? ''] ?? deps.library;
+  if (crisis) return { answer: HELP, verses: COMFORT.flatMap((r) => library.expand(r)), sources: [], covered: false, crisis, version: library.version };
+  return { ...(await answerFrom(messages, deps, options, onEvent)), crisis, version: library.version };
 }
 
 export function modelComplete(cfg: Config): Complete {
-  const once = async (system: string, user: string, schema: object) => fetch(`${cfg.modelUrl}/chat/completions`, {
+  const once = async (system: string, user: string, schema: object, stream: boolean) => fetch(`${cfg.modelUrl}/chat/completions`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -182,15 +310,33 @@ export function modelComplete(cfg: Config): Complete {
         max_tokens: 3000, // a model stuck repeating itself stops here, not at the timeout
         messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
         response_format: { type: 'json_schema', json_schema: { name: 'reply', schema } },
+        ...(stream && { stream: true }),
       }),
       signal: AbortSignal.timeout(180_000),
     });
-  return async (system, user, schema) => {
-    let res = await once(system, user, schema);
+  return async (system, user, schema, onText) => {
+    let res = await once(system, user, schema, !!onText);
     // Ollama sometimes fails to parse gpt-oss's own output; a second go usually works.
-    if (res.status >= 500) res = await once(system, user, schema);
+    if (res.status >= 500) res = await once(system, user, schema, !!onText);
     if (!res.ok) throw new Error(`Model failed: ${res.status} ${(await res.text()).slice(0, 300)}`);
-    const data = (await res.json()) as { choices: { message: { content: string } }[] };
-    return data.choices[0].message.content;
+    if (!onText || !res.body) {
+      const data = (await res.json()) as { choices: { message: { content: string } }[] };
+      return data.choices[0].message.content;
+    }
+    // Server-sent events: one `data: {...}` line per token, then `data: [DONE]`.
+    let text = '';
+    let buffer = '';
+    for await (const chunk of res.body.pipeThrough(new TextDecoderStream())) {
+      buffer += chunk;
+      const lines = buffer.split('\n');
+      buffer = lines.pop()!;
+      for (const line of lines) {
+        const data = line.replace(/^data:\s*/, '');
+        if (!line.startsWith('data:') || data === '[DONE]') continue;
+        const piece = (JSON.parse(data) as { choices: { delta?: { content?: string } }[] }).choices[0]?.delta?.content;
+        if (piece) onText((text += piece));
+      }
+    }
+    return text;
   };
 }

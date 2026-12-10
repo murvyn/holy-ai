@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { Readable } from 'node:stream';
 import { timingSafeEqual, createHash } from 'node:crypto';
-import { isCrisis, type ChatReply, type Msg } from './chat.ts';
+import { isCrisis, LANGUAGES, type ChatEvent, type ChatReply, type Msg, type Options } from './chat.ts';
 
 export type Config = {
   apiKey: string;
@@ -20,6 +20,18 @@ const validMessages = (m: unknown): m is Msg[] =>
   Array.isArray(m) && m.length > 0 && m.at(-1)?.role === 'user' &&
   m.every((x) => (x?.role === 'user' || x?.role === 'assistant') &&
     typeof x.content === 'string' && x.content.trim() !== '' && x.content.length <= 4000);
+
+/** Lamp's settings: each optional, each checked. An unknown version is fine; the main one answers instead. */
+const validOptions = (o: unknown): o is Options => {
+  if (o === undefined) return true;
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return false;
+  const { version, books, about, length, language } = o as Record<string, unknown>;
+  return (version === undefined || (typeof version === 'string' && /^[A-Z]{2,6}$/.test(version))) &&
+    (books === undefined || typeof books === 'boolean') &&
+    (about === undefined || (typeof about === 'string' && about.length <= 500)) &&
+    (length === undefined || length === 'short' || length === 'detailed') &&
+    (language === undefined || LANGUAGES.includes(language as string));
+};
 
 const digest = (s: string) => createHash('sha256').update(s).digest();
 const sameKey = (given: string, key: string) => timingSafeEqual(digest(given), digest(key));
@@ -43,7 +55,7 @@ function readBody(req: http.IncomingMessage): Promise<string | null> {
   });
 }
 
-export function createServer(cfg: Config, chat?: (messages: Msg[]) => Promise<ChatReply>): http.Server {
+export function createServer(cfg: Config, chat?: (messages: Msg[], options: Options, onEvent?: (e: ChatEvent) => void) => Promise<ChatReply>): http.Server {
   return http.createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/health') return send(res, 200);
     const isChat = req.url === '/v1/chat' && chat !== undefined;
@@ -68,13 +80,26 @@ export function createServer(cfg: Config, chat?: (messages: Msg[]) => Promise<Ch
 
     if (isChat) {
       if (!validMessages(body.messages)) return send(res, 400, 'messages must end with a user message, each under 4000 characters');
+      if (!validOptions(body.options)) return send(res, 400, 'options has a value that is not allowed');
       // Lamp asks this at its daily limit: help for someone in crisis is never refused, and costs no model call.
       if (body.crisisOnly === true && !isCrisis(body.messages)) {
         res.writeHead(200, { 'content-type': 'application/json' });
         return res.end(JSON.stringify({ crisis: false }));
       }
+      // stream: one JSON object per line: what it is doing, the answer's words, then { reply } or { error }.
+      if (body.stream === true) {
+        res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-cache, no-transform' });
+        const line = (o: object) => res.write(JSON.stringify(o) + '\n');
+        try {
+          line({ reply: await chat(body.messages, body.options ?? {}, line) });
+        } catch (e) {
+          console.error('Chat failed:', e);
+          line({ error: { message: 'Holy AI could not answer just now' } });
+        }
+        return res.end();
+      }
       try {
-        const reply = await chat(body.messages);
+        const reply = await chat(body.messages, body.options ?? {});
         res.writeHead(200, { 'content-type': 'application/json' });
         return res.end(JSON.stringify(reply));
       } catch (e) {

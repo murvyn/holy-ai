@@ -5,8 +5,22 @@ import { dirname, join, posix } from 'node:path';
 import { vectorIndex, type Embed } from './vectors.ts';
 
 export type Book = { title: string; chapters: { name: string; paragraphs: string[] }[] };
-export type Excerpt = { book: string; chapter: string; text: string };
+/** `url`: where anyone can get the whole book, free. */
+export type Excerpt = { book: string; chapter: string; text: string; url?: string };
 export type Books = { search(query: string, k?: number): Promise<Excerpt[]> };
+
+/**
+ * Each book's page on dagbooks.org, where Dag Heward-Mills's books are free, and the title it goes by there
+ * (the EPUBs' own titles carry series codes like "TS2."). Keyed by the EPUB title; a new book without an
+ * entry still works, just without a link.
+ */
+const DAGBOOKS: Record<string, { title: string; slug: string }> =
+  JSON.parse(readFileSync(join(import.meta.dirname, 'dagbooks.json'), 'utf8'));
+
+export function withLink(e: Excerpt): Excerpt {
+  const link = DAGBOOKS[e.book];
+  return link ? { ...e, book: link.title, url: `https://dagbooks.org/book/${link.slug}` } : e;
+}
 
 const ENTITIES: Record<string, string> = {
   nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", ldquo: '“', rdquo: '”',
@@ -96,5 +110,5 @@ export async function loadBooks(opts: { dir: string; embed: Embed; cacheDir: str
     writeFileSync(`${cache}.json`, JSON.stringify(excerpts));
   }
   const nearest = await vectorIndex(excerpts.map((e) => `${e.book}. ${e.chapter}. ${e.text}`), embed, `${cache}.f32`);
-  return { search: async (query, k = 4) => (await nearest(query, k)).map((i) => excerpts[i]) };
+  return { search: async (query, k = 4) => (await nearest(query, k)).map((i) => withLink(excerpts[i])) };
 }

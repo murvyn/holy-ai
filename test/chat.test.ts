@@ -60,7 +60,7 @@ for (const [name, bad] of [
 ] as const) {
   test(`${name}, twice, means not covered`, async () => {
     const r = await ask(model(bad));
-    assert.deepEqual(r, { answer: NOT_COVERED, verses: [], sources: [], covered: false, crisis: false });
+    assert.deepEqual(r, { answer: NOT_COVERED, verses: [], sources: [], covered: false, crisis: false, version: 'TST' });
   });
 }
 
@@ -154,8 +154,10 @@ test('passages the model suggests are read from the library and can be cited', a
 
 test('an unreadable suggestion leaves just the search results', async () => {
   const { r, shownToModel } = await suggesting('sorry');
-  assert.equal(r.covered, false);
   assert.match(shownToModel, /John 15:4/);
+  assert.doesNotMatch(shownToModel, /I John 4:8/);
+  // The answer cites 1 John 4:8 anyway: a real verse, so it is kept with its true text.
+  assert.deepEqual(r.verses, [found[3]]);
 });
 
 test('modelComplete limits the length of a reply', async (t) => {
@@ -216,8 +218,11 @@ test('naming a whole chapter is refused unless part of it was shown', async () =
   assert.equal((await run('Abide [John 15:4] in Year 2022 and Week 3.')).covered, true);
 });
 
-test('a long answer is sent back once to be shortened, then accepted', async () => {
-  const long = yes(`${'word '.repeat(150)}[John 15:4].`);
+test('a little long is fine; far too long is sent back once to be shortened, then accepted', async () => {
+  const aBitLong = model(yes(`${'word '.repeat(150)}[John 15:4].`));
+  assert.equal((await ask(aBitLong)).covered, true);
+  assert.equal(aBitLong.calls, 1);
+  const long = yes(`${'word '.repeat(250)}[John 15:4].`);
   const short = yes('Stay close [John 15:4].');
   const m = model(long, short);
   assert.equal((await ask(m)).answer, 'Stay close [John 15:4].');
@@ -246,10 +251,19 @@ test('"not covered" is questioned once when the model itself suggested passages'
   assert.match(notes[1], /do bear on/);
 });
 
-test('an answer that copies out whole verses is sent back once', async () => {
+test('an answer that quotes its verses is kept: the reader opens them in the drawer anyway', async () => {
   const copied = yes('Remain in Me, and I will remain in you [John 15:4]. God works all things together for good [Romans 8:28].');
   const m = model(copied, yes('Stay close to him [John 15:4].'));
-  assert.equal((await ask(m)).answer, 'Stay close to him [John 15:4].');
+  assert.equal((await ask(m)).answer, copied.answer);
+  assert.equal(m.calls, 1);
+});
+
+test('a citation that lost its "I" is read as the numbered book it was given, not rewritten', async () => {
+  const m = model(yes('God is love [John 4:8].'));
+  const r = await ask(m);
+  assert.equal(r.answer, 'God is love [I John 4:8].');
+  assert.deepEqual(r.verses, [found[3]]);
+  assert.equal(m.calls, 1);
 });
 
 test('verses listed beside the answer count as its citations', async () => {
@@ -310,4 +324,162 @@ test('field lists and markdown typed into the answer are removed', async () => {
   const typed = 'Stay close to **Him** [John 15:4].\n\n**verses**: John 15:4\n\n**books**: none.';
   const r = await ask(model({ covered: true, answer: typed, verses: ['John 15:4'], books: [] }));
   assert.equal(r.answer, 'Stay close to Him [John 15:4].');
+});
+
+// ---- Answer options (Lamp's settings) ----
+
+const see = (reply: object, options: Parameters<typeof chat>[2], extra: Partial<Parameters<typeof chat>[1]> = {}) => {
+  const seen = { system: '', user: '', calls: 0 };
+  const complete: Complete = async (system, user, schema: any) => {
+    if (schema.properties.refs) return '{"refs":[]}';
+    seen.calls++;
+    Object.assign(seen, { system, user });
+    return JSON.stringify(reply);
+  };
+  return chat([{ role: 'user', content: 'Why be faithful?' }], { library, books, complete, ...extra }, options).then((r) => ({ r, seen }));
+};
+
+const other: Library = {
+  ...library,
+  version: 'OTH',
+  verse: (ref) => (get(ref) ? { ref: get(ref)!.ref, text: `OTH ${get(ref)!.text}` } : undefined),
+  expand: (ref) => library.expand(ref).map((v) => ({ ref: v.ref, text: `OTH ${v.text}` })),
+  search: async () => [],
+};
+
+test('another Bible version: the model reads it and the verses come back in it', async () => {
+  const { r, seen } = await see(yes('Stay close [John 15:4].'), { version: 'OTH' }, { versions: { OTH: other } });
+  assert.match(seen.user, /^Passages \(OTH\):\n\nJohn 15:4 OTH Remain/);
+  assert.deepEqual(r.verses, [{ ref: 'John 15:4', text: 'OTH Remain in Me, and I will remain in you.' }]);
+  assert.equal(r.version, 'OTH');
+});
+
+test('an unknown version falls back to the main one', async () => {
+  const { r } = await see(yes('Stay close [John 15:4].'), { version: 'NOPE' }, { versions: { OTH: other } });
+  assert.deepEqual(r.verses, [found[0]]);
+});
+
+test('books turned off: the model sees no excerpts', async () => {
+  const { seen } = await see(yes('Stay close [John 15:4].'), { books: false });
+  assert.doesNotMatch(seen.user, /Book excerpts/);
+});
+
+test('what the person says about themselves reaches the model, after the passages', async () => {
+  const { seen } = await see(yes('Stay close [John 15:4].'), { about: 'New believer, 19.' });
+  assert.match(seen.user, /About the person[^\n]*\nNew believer, 19\.\n\nConversation:/);
+});
+
+test('a reply language is asked for, with citations kept as labelled', async () => {
+  const { seen } = await see(yes('Restez [John 15:4].'), { language: 'French' });
+  assert.match(seen.system, /Write the answer in French/);
+});
+
+test('detailed answers may run longer without being sent back', async () => {
+  const long = `${'word '.repeat(200)}[John 15:4].`;
+  const { r, seen } = await see(yes(long), { length: 'detailed' });
+  assert.match(seen.system, /150 to 250 words/);
+  assert.equal(seen.calls, 1);
+  assert.equal(r.covered, true);
+});
+
+// ---- Streaming ----
+
+test('answerSoFar reads the answer out of half-written JSON', async () => {
+  const { answerSoFar } = await import('../src/chat.ts');
+  assert.equal(answerSoFar('{"covered":tr'), '');
+  assert.equal(answerSoFar('{"covered":true,"answer":"Peace \\"be\\" wi'), 'Peace "be" wi');
+  assert.equal(answerSoFar('{"covered":true,"answer":"Line\\nTwo \\u00e9t\\u00'), 'Line\nTwo ét');
+  assert.equal(answerSoFar('{"covered":true,"answer":"Done [John 15:4].","verses":["John 15:4"]}'), 'Done [John 15:4].');
+  assert.equal(answerSoFar('{"covered":true,"answer":"Ends in \\'), 'Ends in ');
+});
+
+/** A model that writes each reply in three pieces, telling onText as it goes. */
+const streaming = (...replies: object[]) => {
+  let n = 0;
+  const complete: Complete = async (_s, _u, schema: any, onText) => {
+    if (schema.properties.refs) return '{"refs":[]}';
+    const whole = JSON.stringify(replies[Math.min(n++, replies.length - 1)]);
+    for (const end of [whole.length / 3, (2 * whole.length) / 3, whole.length]) onText?.(whole.slice(0, Math.round(end)));
+    return whole;
+  };
+  return complete;
+};
+
+test('streaming: what it is doing, then the answer word by word', async () => {
+  const events: object[] = [];
+  const r = await chat([{ role: 'user', content: 'Why be faithful?' }], { library, books, complete: streaming(yes('Stay close to him [John 15:4].')) }, {}, (e) => events.push(e));
+  assert.deepEqual(events.slice(0, 2), [{ status: 'searching' }, { status: 'reading', passages: 1, books: 2, titles: ['Loyalty and Disloyalty', 'Faith Secrets'] }]);
+  const text = events.filter((e: any) => e.delta).map((e: any) => e.delta).join('');
+  assert.equal(text, 'Stay close to him [John 15:4].');
+  assert.equal(r.answer, 'Stay close to him [John 15:4].');
+});
+
+test('streaming: a draft that fails the check is announced before the rewrite', async () => {
+  const events: any[] = [];
+  await chat([{ role: 'user', content: 'Why?' }], { library, complete: streaming(yes('See [John 3:16].'), yes('Abide [John 15:4].')) }, {}, (e) => events.push(e));
+  const at = events.findIndex((e) => e.status === 'rewriting');
+  assert.ok(at > 0);
+  assert.equal(events.slice(at + 1).filter((e) => e.delta).map((e) => e.delta).join(''), 'Abide [John 15:4].');
+});
+
+test('modelComplete with onText streams the reply as it comes', async (t) => {
+  let asked: any;
+  const host = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += c)).on('end', () => {
+      asked = JSON.parse(raw);
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      // A token split across two writes, as the network may deliver it.
+      res.write('data: {"choices":[{"delta":{"content":"{\\"answer\\":\\"Pe"}}]}\n\ndata: {"choices":[{"del');
+      res.write('ta":{"content":"ace\\"}"}}]}\n\ndata: {"choices":[{"delta":{}}]}\n\ndata: [DONE]\n\n');
+      res.end();
+    });
+  });
+  await new Promise<void>((r) => host.listen(0, r));
+  t.after(() => host.close());
+  const complete = modelComplete({ apiKey: 'k', modelUrl: `http://127.0.0.1:${(host.address() as AddressInfo).port}/v1`, model: 'm', reasoning: 'low' });
+  const seen: string[] = [];
+  const all = await complete('sys', 'user', {}, (soFar) => seen.push(soFar));
+  assert.equal(asked.stream, true);
+  assert.deepEqual(seen, ['{"answer":"Pe', '{"answer":"Peace"}']);
+  assert.equal(all, '{"answer":"Peace"}');
+});
+
+test('book labels in round brackets or as a range are named like square ones, never shown raw', async () => {
+  const { r } = await withBooks({ covered: true, answer: 'Stay faithful (B1, B2) [John 15:4]. See B1-B2 for more.', verses: [], books: [] });
+  assert.equal(r.answer, 'Stay faithful (Loyalty and Disloyalty; Faith Secrets) [John 15:4]. See (Loyalty and Disloyalty; Faith Secrets) for more.');
+  assert.deepEqual(r.sources.map((s) => s.book), ['Loyalty and Disloyalty', 'Faith Secrets']);
+});
+
+test('a closing line of only citations the answer already made is dropped', async () => {
+  const r = await ask(model(yes('Stay close to him [John 15:4]. God is love [1 John 4:8].\n[John 15:4] [1 John 4:8]')));
+  assert.equal(r.answer, 'Stay close to him [John 15:4]. God is love [1 John 4:8].');
+  const only = await ask(model(yes('Abide in him.\n[John 15:4]')));
+  assert.equal(only.answer, 'Abide in him.\n[John 15:4]'); // its only citation: kept
+});
+
+test('a bare chapter:verse right after a citation is read as the same book', async () => {
+  const m = model(yes('Good comes [Romans 8:28; 8:29].'));
+  const r = await ask(m);
+  assert.equal(r.answer, 'Good comes [Romans 8:28; Romans 8:29].');
+  assert.equal(m.calls, 1);
+});
+
+test('a real verse the search missed is kept, with its true text; a made-up one is still refused', async () => {
+  // Search shows only John 15:4; Romans 8:28 exists in the library but was not shown.
+  const narrow: Library = { ...library, search: async () => [[found[0]]] };
+  const m = model(yes('Stay close [John 15:4], and God works for good [Romans 8:28].'));
+  const r = await chat([{ role: 'user', content: 'Hope?' }], { library: narrow, complete: m.complete });
+  assert.equal(r.covered, true);
+  assert.deepEqual(r.verses, [found[0], found[1]]);
+  assert.equal(m.calls, 1);
+  const madeUp = await chat([{ role: 'user', content: 'Hope?' }], { library: narrow, complete: model(yes('See [John 22:5].')).complete });
+  assert.equal(madeUp.covered, false);
+});
+
+test('shorthand citations are written in full: a bare verse in brackets, a bare chapter:verse later on', async () => {
+  const m = model(yes('Good comes [Romans 8:28, 29]. Paul goes on in 8:29 to say more.'));
+  const r = await ask(m);
+  assert.equal(r.answer, 'Good comes [Romans 8:28, Romans 8:29]. Paul goes on in Romans 8:29 to say more.');
+  assert.equal(m.calls, 1);
 });

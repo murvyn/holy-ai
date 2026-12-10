@@ -65,3 +65,12 @@ test('no books folder means no excerpts, not an error', async () => {
   const books = await loadBooks({ dir: join(dir, 'missing'), embed: async () => [], cacheDir: join(dir, 'cache') });
   assert.deepEqual(await books.search('anything'), []);
 });
+
+test('an excerpt carries the book’s clean title and its free page on dagbooks.org', async () => {
+  const { withLink } = await import('../src/books.ts');
+  assert.deepEqual(withLink({ book: 'TS2. Hope Secrets', chapter: 'Chapter 1', text: 'Hope.' }), {
+    book: 'Hope Secrets', chapter: 'Chapter 1', text: 'Hope.', url: 'https://dagbooks.org/book/hope-secrets',
+  });
+  const unknown = { book: 'Some Other Book', chapter: '', text: 'x' };
+  assert.deepEqual(withLink(unknown), unknown);
+});

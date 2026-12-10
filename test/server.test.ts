@@ -106,7 +106,7 @@ test('chat address: key, input checks, reply, and failure', async (t) => {
   const s = createServer(cfg('http://127.0.0.1:1/v1'), async (messages) => {
     if (fail) throw new Error('boom');
     got = messages;
-    return { answer: 'Peace [John 14:27].', verses: [], covered: true, crisis: false };
+    return { answer: 'Peace [John 14:27].', verses: [], sources: [], covered: true, crisis: false, version: 'BSB' };
   });
   await new Promise<void>((r) => s.listen(0, r));
   t.after(() => s.close());
@@ -162,4 +162,44 @@ test('crisisOnly: a crisis is answered, anything else skips the model', async (t
   assert.equal(ordinary.status, 200);
   assert.deepEqual(await ordinary.json(), { crisis: false });
   assert.equal(calls, 1);
+});
+
+test('chat address: answer options pass through, and bad ones are refused', async (t) => {
+  let got: unknown;
+  const s = createServer(cfg('http://127.0.0.1:1/v1'), async (_m, options) => {
+    got = options;
+    return { answer: 'Peace [John 14:27].', verses: [], sources: [], covered: true, crisis: false, version: 'BSB' };
+  });
+  await new Promise<void>((r) => s.listen(0, r));
+  t.after(() => s.close());
+  const url = `http://127.0.0.1:${(s.address() as AddressInfo).port}/v1/chat`;
+  const post = (options: unknown) =>
+    fetch(url, { method: 'POST', headers: { authorization: 'Bearer secret' }, body: JSON.stringify({ messages: [{ role: 'user', content: 'Peace?' }], options }) });
+
+  const good = { version: 'YLT', books: false, about: 'Pastor', length: 'detailed', language: 'French' };
+  assert.equal((await post(good)).status, 200);
+  assert.deepEqual(got, good);
+  assert.equal((await post(undefined)).status, 200);
+  assert.deepEqual(got, {});
+  for (const bad of ['x', [], { version: 'ylt!' }, { books: 'no' }, { about: 'x'.repeat(501) }, { length: 'huge' }, { language: 'Klingon' }]) {
+    assert.equal((await post(bad)).status, 400, JSON.stringify(bad));
+  }
+});
+
+test('chat address: stream:true sends what it is doing, then the reply, as lines of JSON', async (t) => {
+  const s = createServer(cfg('http://127.0.0.1:1/v1'), async (_m, _o, onEvent) => {
+    onEvent?.({ status: 'searching' });
+    onEvent?.({ delta: 'Peace ' });
+    return { answer: 'Peace [John 14:27].', verses: [], sources: [], covered: true, crisis: false, version: 'BSB' };
+  });
+  await new Promise<void>((r) => s.listen(0, r));
+  t.after(() => s.close());
+  const res = await fetch(`http://127.0.0.1:${(s.address() as AddressInfo).port}/v1/chat`, {
+    method: 'POST', headers: { authorization: 'Bearer secret' },
+    body: JSON.stringify({ messages: [{ role: 'user', content: 'Peace?' }], stream: true }),
+  });
+  assert.match(res.headers.get('content-type')!, /application\/x-ndjson/);
+  const lines = (await res.text()).trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(lines.slice(0, 2), [{ status: 'searching' }, { delta: 'Peace ' }]);
+  assert.equal(lines.at(-1).reply.answer, 'Peace [John 14:27].');
 });
