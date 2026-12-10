@@ -38,7 +38,7 @@ export type Options = {
 /** "G0025" and "g25" are the same word. */
 const strongsKey = (s: string) => s.trim().toUpperCase().replace(/^([GH])0*/, '$1');
 export const LANGUAGES = ['English', 'French', 'Spanish', 'Portuguese', 'German'];
-type Deps = { library: Library; versions?: Record<string, Library>; books?: Pick<Books, 'search'>; complete: Complete; video?: Videos };
+type Deps = { library: Library; versions?: Record<string, Library>; books?: Pick<Books, 'search'>; sermons?: Pick<Books, 'search'>; complete: Complete; video?: Videos };
 
 export const NOT_COVERED = "My library doesn't cover that yet.";
 const HELP =
@@ -330,13 +330,14 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
   ];
   const shown = [...passages, ...recent].flat();
   const recentRefs = new Set(recent.flat().map((v) => v.ref));
-  const excerpts = books ? await books.search(asked.join('\n')) : [];
+  // Sermon moments join the book excerpts (the same setting turns both off).
+  const excerpts = books ? [...await books.search(asked.join('\n')), ...(await deps.sermons?.search(asked.join('\n')) ?? [])] : [];
   onEvent?.({ status: 'reading', passages: passages.length, books: excerpts.length, titles: excerpts.map((e) => e.book) });
   const user =
     `Passages (${library.version}):\n\n` +
     passages.map((p) => p.map((v) => `${v.ref} ${v.text}`).join('\n')).join('\n\n') +
     (excerpts.length
-      ? '\n\nBook excerpts:\n\n' + excerpts.map((e, i) => `[B${i + 1}] ${[e.book, e.chapter].filter(Boolean).join(', ')}\n${e.text}`).join('\n\n')
+      ? '\n\nBook excerpts:\n\n' + excerpts.map((e, i) => `[B${i + 1}] ${e.kind === 'sermon' ? 'Sermon: ' : ''}${[e.book, e.chapter].filter(Boolean).join(', ')}\n${e.text}`).join('\n\n')
       : '') +
     (recent.length
       ? `\n\nFrom the reader's recent reading (they read these lately and they bear on this question: connect to one in a sentence, like "As you read in ${recent[0][0].ref}, ...", and cite it):\n\n` +
