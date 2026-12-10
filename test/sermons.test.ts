@@ -101,3 +101,24 @@ test('songs, worship sets and short clips are not sermons', () => {
   ].join('\n'), { name: 'Dag Heward-Mills', id: 'UC1' });
   assert.deepEqual(rows.map((r) => r.id), ['a', 'e']);
 });
+
+test('an upload that hangs is cut off and tried again', async () => {
+  const { hostedWhisper } = await import('../src/sermons.ts');
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const f = join(mkdtempSync(join(tmpdir(), 'holy-piece-')), 'p.mp3');
+  writeFileSync(f, 'x');
+  const real = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = ((_url: unknown, init: { signal: AbortSignal }) => {
+    calls++;
+    if (calls === 1) return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)));
+    return Promise.resolve(new Response(JSON.stringify({ segments: [{ start: 0, text: 'Amen.' }] })));
+  }) as unknown as typeof fetch;
+  try {
+    const t = hostedWhisper({ url: 'http://x', key: 'k', retryMs: 0, timeoutMs: 20 });
+    assert.deepEqual(await t(f), [{ start: 0, text: 'Amen.' }]);
+    assert.equal(calls, 2);
+  } finally {
+    globalThis.fetch = real;
+  }
+});

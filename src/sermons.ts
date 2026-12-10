@@ -99,18 +99,26 @@ export async function collectOne(v: Queued, deps: { dataDir: string; run?: Run; 
  * DeepInfra's Whisper (OpenAI-style audio endpoint), timed segments. A piece is tried three times:
  * one dropped upload shouldn't cost a four-hour sermon. The error names the network's own reason.
  */
-export function hostedWhisper(cfg: { url: string; key: string; model?: string; retryMs?: number }) {
+export function hostedWhisper(cfg: { url: string; key: string; model?: string; retryMs?: number; timeoutMs?: number }) {
   const once = async (file: string): Promise<Segment[]> => {
+    // A timer that keeps the program alive: AbortSignal.timeout's doesn't, so a stalled upload used
+    // to leave Node nothing to wait on, and it quit mid-sermon instead of trying again.
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(new Error('the upload stalled')), cfg.timeoutMs ?? 5 * 60_000);
+    try {
     const form = new FormData();
     form.set('model', cfg.model ?? 'openai/whisper-large-v3-turbo');
     form.set('response_format', 'verbose_json');
     form.set('file', new Blob([readFileSync(file)], { type: 'audio/mpeg' }), 'audio.mp3');
     const res = await fetch(`${cfg.url}/audio/transcriptions`, {
-      method: 'POST', headers: { authorization: `Bearer ${cfg.key}` }, body: form, signal: AbortSignal.timeout(10 * 60_000),
+      method: 'POST', headers: { authorization: `Bearer ${cfg.key}` }, body: form, signal: stop.signal,
     });
     if (!res.ok) throw new Error(`Whisper host ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const { segments } = (await res.json()) as { segments: { start: number; text: string }[] };
     return segments.map((s) => ({ start: s.start, text: s.text }));
+    } finally {
+      clearTimeout(timer);
+    }
   };
   return async (file: string): Promise<Segment[]> => {
     for (let attempt = 1; ; attempt++) {
