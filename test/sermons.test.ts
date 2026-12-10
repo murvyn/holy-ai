@@ -46,7 +46,7 @@ test('pieces are stitched back with their times, notes like [Music] dropped', ()
   ]), [{ start: 0, text: 'Praise the Lord.' }, { start: 1803, text: 'Turn to John 15.' }]);
 });
 
-test('one sermon: download, cut into 30-minute pieces, transcribe each, save, delete the audio', async () => {
+test('one sermon: download, cut into 10-minute pieces, transcribe each, save, delete the audio', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'holy-sermons-'));
   const run = async (cmd: string, args: string[]) => {
     if (cmd === 'yt-dlp') writeFileSync(args[args.indexOf('-o') + 1], 'audio');
@@ -60,7 +60,7 @@ test('one sermon: download, cut into 30-minute pieces, transcribe each, save, de
   };
   const video = await collectOne(q('abc', 5, 2400), { dataDir: dir, run, transcribe });
   assert.deepEqual(sent.sort(), ['000.mp3', '001.mp3']);
-  assert.deepEqual(video.segments, [{ start: 1, text: 'First half.' }, { start: 1802, text: 'Second half.' }]);
+  assert.deepEqual(video.segments, [{ start: 1, text: 'First half.' }, { start: 602, text: 'Second half.' }]);
   assert.equal(JSON.parse(readFileSync(join(dir, 'videos', 'abc.json'), 'utf8')).title, 'abc');
   assert.equal(existsSync(join(dir, 'tmp', 'abc.m4a')), false);
   assert.equal(existsSync(join(dir, 'tmp', 'abc-000.mp3')), false);

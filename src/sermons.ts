@@ -20,8 +20,11 @@ const MAX_SECONDS = 4 * 3600;
 const MIN_SECONDS = 180;
 /** Songs and worship sets: nothing to search for an answer in. */
 const NOT_A_SERMON = /\b(worship|praise|music|choir|instrumental|songs?|hymns?|ministration)\b/i;
-/** Uploads stay small: 30-minute pieces. */
-const PIECE_SECONDS = 1800;
+/**
+ * 10-minute pieces: DeepInfra's Whisper slowed to a crawl on 30-minute ones of repetitive prayer
+ * (one took 2.5 minutes, then stalled three times); the same audio in 10-minute pieces took 8–65 s.
+ */
+const PIECE_SECONDS = 600;
 /** DeepInfra's openai/whisper-large-v3-turbo, per second of audio. */
 const PRICE_PER_SECOND = 3.33e-6;
 
