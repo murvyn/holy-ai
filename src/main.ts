@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { createServer } from './server.ts';
 import { chat, modelComplete } from './chat.ts';
 import { loadLibrary, ollamaEmbed } from './library.ts';
+import { openaiEmbed } from './vectors.ts';
 import { loadBooks } from './books.ts';
 import { loadVideos } from './videos.ts';
 
@@ -35,7 +36,10 @@ if (!existsSync(join(content, 'grounding', 'versions', `${mainVersion}.json`))) 
 
 // Search runs on Ollama even when the answering model is hosted elsewhere.
 const ollama = env.OLLAMA_URL ?? 'http://127.0.0.1:11434';
-const embed = ollamaEmbed(ollama, env.EMBED_MODEL ?? 'nomic-embed-text');
+// EMBED_URL: an OpenAI-style embeddings server (llama.cpp) instead of Ollama; same model, same vectors.
+const embed = env.EMBED_URL
+  ? openaiEmbed(env.EMBED_URL, env.EMBED_MODEL ?? 'nomic-embed-text')
+  : ollamaEmbed(ollama, env.EMBED_MODEL ?? 'nomic-embed-text');
 const library = await loadLibrary({
   content,
   version: mainVersion,
