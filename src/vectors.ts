@@ -21,6 +21,16 @@ export function ollamaEmbed(url: string, model: string): Embed {
   };
 }
 
+/** An OpenAI-style embeddings server (llama.cpp's llama-server): the same nomic model, a far smaller image than Ollama's. */
+export function openaiEmbed(url: string, model: string): Embed {
+  return async (input) => {
+    const res = await fetch(`${url}/v1/embeddings`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model, input }) });
+    if (!res.ok) throw new Error(`Embedding failed: ${res.status} ${(await res.text()).slice(0, 200)}`);
+    const { data } = (await res.json()) as { data: { index: number; embedding: number[] }[] };
+    return data.sort((a, b) => a.index - b.index).map((d) => Float32Array.from(d.embedding));
+  };
+}
+
 /**
  * One vector per text, kept on disk at `cache` so only the first start pays for it.
  * Returns a search giving the k closest texts as [index, cosine score], best first.
