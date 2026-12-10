@@ -122,3 +122,23 @@ test('an upload that hangs is cut off and tried again', async () => {
     globalThis.fetch = real;
   }
 });
+
+test('local Whisper on this Mac: the piece is made 16 kHz, written down, and its times read back', async () => {
+  const { localWhisper } = await import('../src/sermons.ts');
+  const { mkdtempSync, writeFileSync, existsSync: exists } = await import('node:fs');
+  const dir = mkdtempSync(join(tmpdir(), 'holy-local-'));
+  const piece = join(dir, 'abc-000.mp3');
+  writeFileSync(piece, 'mp3');
+  const calls: string[] = [];
+  const run = async (cmd: string, args: string[]) => {
+    calls.push(cmd);
+    if (cmd === 'ffmpeg') writeFileSync(args.at(-1)!, 'wav');
+    if (cmd === 'whisper-cli') writeFileSync(`${args[args.indexOf('-of') + 1]}.json`, JSON.stringify({ transcription: [{ offsets: { from: 2500 }, text: ' Amen.' }] }));
+    return '';
+  };
+  const t = localWhisper({ model: 'm.bin', run });
+  assert.deepEqual(await t(piece), [{ start: 3, text: 'Amen.' }]);
+  assert.deepEqual(calls, ['ffmpeg', 'whisper-cli']);
+  assert.equal(exists(join(dir, 'abc-000.wav')), false);
+  assert.equal(exists(join(dir, 'abc-000.json')), false);
+});

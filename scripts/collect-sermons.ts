@@ -3,12 +3,14 @@
  *   npm run sermons            run (the background agent runs this; see scripts/sermons-agent.sh)
  *   npm run sermons -- status  how far it is
  * Stops and starts freely: each finished sermon is saved, the next run carries on. While offline it
- * waits; when the Mac sleeps it simply pauses. Settings (.env): DEEPINFRA_KEY, SERMON_BUDGET (dollars,
- * default 12), DATA_DIR (default ./data).
+ * waits; when the Mac sleeps it simply pauses.
+ * Free by default: Whisper runs on this Mac (data/models/ggml-large-v3-turbo-q5_0.bin, or SERMON_WHISPER_MODEL).
+ * SERMON_WHISPER=deepinfra pays DeepInfra instead (DEEPINFRA_KEY), stopping at SERMON_BUDGET dollars (default 12).
+ * DATA_DIR defaults to ./data.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { collectOne, costOf, hostedWhisper, nextUp, parseListing, runCommand, type Queued } from '../src/sermons.ts';
+import { collectOne, costOf, hostedWhisper, localWhisper, nextUp, parseListing, runCommand, type Queued } from '../src/sermons.ts';
 
 const data = process.env.DATA_DIR ?? join(import.meta.dirname, '..', 'data');
 const dir = join(data, 'sermons');
@@ -43,7 +45,8 @@ if (process.argv[2] === 'status') {
   const finished = q.filter((v) => have.has(v.id));
   const spent = read('spent.json', { seconds: 0 }).seconds;
   console.log(`${finished.length} of ${q.length} sermons (${Math.round(finished.reduce((s, v) => s + v.duration, 0) / 3600)} of ${Math.round(q.reduce((s, v) => s + v.duration, 0) / 3600)} hours)`);
-  console.log(`spent $${costOf(spent).toFixed(2)} of $${budget}`);
+  if (process.env.SERMON_WHISPER === 'deepinfra') console.log(`spent $${costOf(spent).toFixed(2)} of $${budget}`);
+  else console.log('free: written down on this Mac');
   const failed = Object.entries(read<Record<string, number>>('failed.json', {})).filter(([, n]) => n >= 3).length;
   if (failed) console.log(`${failed} skipped after three failures`);
   process.exit(0);
@@ -56,9 +59,15 @@ if (existsSync(pidFile)) {
 }
 writeFileSync(pidFile, String(process.pid));
 
-const key = process.env.DEEPINFRA_KEY;
-if (!key) { log('DEEPINFRA_KEY is not set'); process.exit(1); }
-const transcribe = hostedWhisper({ url: 'https://api.deepinfra.com/v1/openai', key });
+// Paid only when asked for by name; otherwise nothing here costs money.
+const paid = process.env.SERMON_WHISPER === 'deepinfra';
+const model = process.env.SERMON_WHISPER_MODEL ?? join(data, 'models', 'ggml-large-v3-turbo-q5_0.bin');
+if (paid && !process.env.DEEPINFRA_KEY) { log('DEEPINFRA_KEY is not set'); process.exit(1); }
+if (!paid && !existsSync(model)) { log(`no Whisper model at ${model}`); process.exit(1); }
+const transcribe = paid
+  ? hostedWhisper({ url: 'https://api.deepinfra.com/v1/openai', key: process.env.DEEPINFRA_KEY! })
+  : localWhisper({ model });
+log(paid ? `writing down on DeepInfra (paid, up to $${budget})` : 'writing down on this Mac (free)');
 
 for (;;) {
   while (!(await online())) { log('offline, waiting'); await sleep(60_000); }
@@ -68,13 +77,14 @@ for (;;) {
   const v = nextUp(q, done(), failed);
   if (!v) { log('every sermon is done'); process.exit(0); }
   const spent = read('spent.json', { seconds: 0 });
-  if (costOf(spent.seconds + v.duration) > budget) { log(`budget reached: $${costOf(spent.seconds).toFixed(2)} of $${budget}`); process.exit(0); }
+  if (paid && costOf(spent.seconds + v.duration) > budget) { log(`budget reached: $${costOf(spent.seconds).toFixed(2)} of $${budget}`); process.exit(0); }
   const t = Date.now();
   log(`starting ${v.id} "${v.title}" (${Math.round(v.duration / 60)} min, ${v.views} views)`);
   try {
-    await collectOne(v, { dataDir: data, transcribe });
-    write('spent.json', { seconds: spent.seconds + v.duration });
-    log(`done ${v.id} "${v.title}" (${Math.round(v.duration / 60)} min, ${v.views} views) in ${Math.round((Date.now() - t) / 1000)}s; $${costOf(spent.seconds + v.duration).toFixed(2)} spent`);
+    await collectOne(v, { dataDir: data, transcribe, atOnce: paid ? 4 : 1 });
+    if (paid) write('spent.json', { seconds: spent.seconds + v.duration });
+    log(`done ${v.id} "${v.title}" (${Math.round(v.duration / 60)} min, ${v.views} views) in ${Math.round((Date.now() - t) / 1000)}s` +
+      (paid ? `; $${costOf(spent.seconds + v.duration).toFixed(2)} spent` : ''));
   } catch (e) {
     // Lost the connection mid-sermon: not the sermon's fault, so it isn't counted.
     if (!(await online())) { log(`connection lost during ${v.id}, will retry`); continue; }

@@ -4,7 +4,7 @@ import type { Books, Excerpt } from './books.ts';
 import type { Embed } from './vectors.ts';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { clock, type Segment, type Video } from './videos.ts';
+import { clock, parseWhisper, type Segment, type Video } from './videos.ts';
 
 /**
  * The sermon library: every video on the approved channels, written down once with times.
@@ -75,8 +75,8 @@ const execFileAsync = promisify(execFile); // no shell: arguments go straight to
 export const runCommand: Run = async (cmd, args) => (await execFileAsync(cmd, args, { maxBuffer: 256 << 20, timeout: 60 * 60_000 })).stdout;
 
 /** Downloads, cuts, transcribes and saves one sermon; the audio never outlives the call. */
-export async function collectOne(v: Queued, deps: { dataDir: string; run?: Run; transcribe: (file: string) => Promise<Segment[]> }): Promise<Video> {
-  const { dataDir, run = runCommand, transcribe } = deps;
+export async function collectOne(v: Queued, deps: { dataDir: string; run?: Run; transcribe: (file: string) => Promise<Segment[]>; atOnce?: number }): Promise<Video> {
+  const { dataDir, run = runCommand, transcribe, atOnce = 4 } = deps;
   const tmp = join(dataDir, 'tmp');
   mkdirSync(tmp, { recursive: true });
   const audio = join(tmp, `${v.id}.m4a`);
@@ -87,7 +87,7 @@ export async function collectOne(v: Queued, deps: { dataDir: string; run?: Run; 
     // 16 kHz mono at 32 kbps: all Whisper hears anyway, and a seventh of the upload.
     await run('ffmpeg', ['-loglevel', 'error', '-y', '-i', audio, '-ac', '1', '-ar', '16000', '-b:a', '32k',
       '-f', 'segment', '-segment_time', String(PIECE_SECONDS), pieces]);
-    const parts = await inBatches(mine(), 4, async (file, i) => ({ offset: i * PIECE_SECONDS, segments: await transcribe(join(tmp, file)) }));
+    const parts = await inBatches(mine(), atOnce, async (file, i) => ({ offset: i * PIECE_SECONDS, segments: await transcribe(join(tmp, file)) }));
     const video: Video = { id: v.id, title: v.title, channel: v.channel, channelId: v.channelId, duration: v.duration, segments: stitch(parts) };
     mkdirSync(join(dataDir, 'videos'), { recursive: true });
     writeFileSync(join(dataDir, 'videos', `${v.id}.json`), JSON.stringify(video));
@@ -96,6 +96,22 @@ export async function collectOne(v: Queued, deps: { dataDir: string; run?: Run; 
     rmSync(audio, { force: true });
     if (existsSync(tmp)) for (const f of mine()) rmSync(join(tmp, f), { force: true });
   }
+}
+
+/** Whisper on this Mac (whisper-cli, free): one piece at a time, about 35× faster than the sermon with large-v3-turbo. */
+export function localWhisper(cfg: { model: string; run?: Run; whisper?: string }) {
+  const run = cfg.run ?? runCommand;
+  return async (file: string): Promise<Segment[]> => {
+    const base = file.replace(/\.mp3$/, '');
+    try {
+      await run('ffmpeg', ['-loglevel', 'error', '-y', '-i', file, '-ar', '16000', '-ac', '1', `${base}.wav`]);
+      await run(cfg.whisper ?? 'whisper-cli', ['-m', cfg.model, '-f', `${base}.wav`, '-oj', '-of', base, '-np']);
+      return parseWhisper(readFileSync(`${base}.json`, 'utf8'));
+    } finally {
+      rmSync(`${base}.wav`, { force: true });
+      rmSync(`${base}.json`, { force: true });
+    }
+  };
 }
 
 /**
