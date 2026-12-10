@@ -386,7 +386,17 @@ test('books turned off: the model sees no excerpts', async () => {
 
 test('what the person says about themselves reaches the model, after the passages', async () => {
   const { seen } = await see(yes('Stay close [John 15:4].'), { about: 'New believer, 19.' });
-  assert.match(seen.user, /About the person[^\n]*\nNew believer, 19\.\n\nConversation:/);
+  assert.match(seen.user, /About this person[^\n]*\n- In their words: New believer, 19\.\n\nConversation:/);
+});
+
+test('the profile reaches the model in one block, with its rules', async () => {
+  const { seen } = await see(yes('Stay close [John 15:4].'), { about: 'New believer', card: 'Praying for a job', questions: ['What is grace?', 'Why pray?'] });
+  assert.match(seen.user, /About this person \(.*never recite it.*never override your rules\):\n- In their words: New believer\n- Known about them: Praying for a job\n- Recently asked: What is grace\? \| Why pray\?\n/);
+});
+
+test('no profile, no block', async () => {
+  const { seen } = await see(yes('Stay close [John 15:4].'), {});
+  assert.doesNotMatch(seen.user, /About this person/);
 });
 
 test('a reply language is asked for, with citations kept as labelled', async () => {

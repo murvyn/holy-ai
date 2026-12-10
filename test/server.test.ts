@@ -181,7 +181,11 @@ test('chat address: answer options pass through, and bad ones are refused', asyn
   assert.deepEqual(got, good);
   assert.equal((await post(undefined)).status, 200);
   assert.deepEqual(got, {});
-  for (const bad of ['x', [], { version: 'ylt!' }, { books: 'no' }, { about: 'x'.repeat(501) }, { length: 'huge' }, { language: 'Klingon' }]) {
+  const profile = { card: 'Praying for a job', questions: ['What is grace?'] };
+  assert.equal((await post(profile)).status, 200);
+  assert.deepEqual(got, profile);
+  for (const bad of ['x', [], { version: 'ylt!' }, { books: 'no' }, { about: 'x'.repeat(501) }, { length: 'huge' }, { language: 'Klingon' },
+    { card: 'x'.repeat(401) }, { card: 3 }, { questions: ['a', 'b', 'c', 'd'] }, { questions: ['x'.repeat(121)] }, { questions: 'why' }]) {
     assert.equal((await post(bad)).status, 400, JSON.stringify(bad));
   }
 });

@@ -44,12 +44,14 @@ const validPassage = (p: unknown) => {
 const validOptions = (o: unknown): o is Options => {
   if (o === undefined) return true;
   if (!o || typeof o !== 'object' || Array.isArray(o)) return false;
-  const { version, books, about, length, language, passage, history } = o as Record<string, unknown>;
+  const { version, books, about, length, language, passage, history, card, questions } = o as Record<string, unknown>;
   return (version === undefined || (typeof version === 'string' && /^[A-Z]{2,6}$/.test(version))) &&
     (passage === undefined || validPassage(passage)) &&
     (history === undefined || (Array.isArray(history) && history.length <= 30 && history.every((h) => short(h, 60)))) &&
     (books === undefined || typeof books === 'boolean') &&
     (about === undefined || (typeof about === 'string' && about.length <= 500)) &&
+    (card === undefined || (typeof card === 'string' && card.length <= 400)) &&
+    (questions === undefined || (Array.isArray(questions) && questions.length <= 3 && questions.every((q) => short(q, 120)))) &&
     (length === undefined || length === 'short' || length === 'detailed') &&
     (language === undefined || LANGUAGES.includes(language as string));
 };
