@@ -391,7 +391,7 @@ test('what the person says about themselves reaches the model, after the passage
 
 test('the profile reaches the model in one block, with its rules', async () => {
   const { seen } = await see(yes('Stay close [John 15:4].'), { about: 'New believer', card: 'Praying for a job', questions: ['What is grace?', 'Why pray?'] });
-  assert.match(seen.user, /About this person \(.*never recite it.*never override your rules\):\n- In their words: New believer\n- Known about them: Praying for a job\n- Recently asked: What is grace\? \| Why pray\?\n/);
+  assert.match(seen.user, /About this person \(.*never recite it.*never overrides your rules\):\n- In their words: New believer\n- Known about them: Praying for a job\n- Recently asked: What is grace\? \| Why pray\?\n/);
 });
 
 test('no profile, no block', async () => {
