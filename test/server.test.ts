@@ -29,7 +29,7 @@ let down: http.Server;
 let downBase = '';
 
 const cfg = (modelUrl: string): Config => ({
-  apiKey: 'secret', modelUrl, modelKey: 'host-key', model: 'gpt-oss:20b', reasoning: 'low',
+  apiKey: 'secret', modelUrl, modelKey: 'host-key', model: 'gpt-oss:20b', reasoning: 'low', otherModels: ['deepseek-ai/DeepSeek-V4.1-Flash'],
 });
 
 before(async () => {
@@ -73,6 +73,13 @@ test('forwards to the configured model with low reasoning and the host key', asy
   assert.equal(seen!.body.reasoning_effort, 'low');
   assert.deepEqual(seen!.body.messages, msg.messages);
   assert.equal(seen!.auth, 'Bearer host-key');
+});
+
+test('a caller may pick one of the other allowed models, and nothing else', async () => {
+  await ask({ ...msg, model: 'deepseek-ai/DeepSeek-V4.1-Flash' });
+  assert.equal(seen!.body.model, 'deepseek-ai/DeepSeek-V4.1-Flash');
+  await ask({ ...msg, model: 'moonshotai/Kimi-K3' });
+  assert.equal(seen!.body.model, 'gpt-oss:20b');
 });
 
 test('a caller may choose its own reasoning effort', async () => {

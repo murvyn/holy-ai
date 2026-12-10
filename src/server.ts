@@ -8,8 +8,10 @@ export type Config = {
   /** OpenAI-style base URL of the model host, e.g. Ollama's http://127.0.0.1:11434/v1 */
   modelUrl: string;
   modelKey?: string;
-  /** The one model every request runs on, whatever the caller names. */
+  /** The model every request runs on, unless the caller names one of `otherModels`. */
   model: string;
+  /** Other models a caller may pick on the same host (HOLY_OTHER_MODELS), e.g. a stronger one for heavy jobs. */
+  otherModels?: string[];
   /** Default reasoning effort; low keeps thinking from eating the reply budget. */
   reasoning: string;
   /** First wait before retrying a busy or failing model host, doubled each time (tests set 0). */
@@ -131,7 +133,7 @@ export function createServer(cfg: Config, chat?: (messages: Msg[], options: Opti
       }
     }
 
-    body.model = cfg.model;
+    if (!cfg.otherModels?.includes(body.model)) body.model = cfg.model;
     body.reasoning_effort ??= cfg.reasoning;
 
     // A caller that hangs up stops the model too, so nothing runs for nobody.

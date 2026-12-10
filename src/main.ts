@@ -17,6 +17,7 @@ const cfg = {
   modelUrl: env.MODEL_URL ?? 'http://127.0.0.1:11434/v1',
   modelKey: env.MODEL_KEY,
   model: env.HOLY_MODEL ?? 'gpt-oss:20b',
+  otherModels: (env.HOLY_OTHER_MODELS ?? '').split(',').map((m) => m.trim()).filter(Boolean),
   reasoning: env.HOLY_REASONING ?? 'low',
 };
 const port = Number(env.PORT ?? 8790);
