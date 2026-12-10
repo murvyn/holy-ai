@@ -8,6 +8,7 @@
   "scripts": {
     "start": "node src/main.ts",
     "test": "node --test",
-    "check-model": "node --env-file=.env scripts/check-model.ts"
+    "check-model": "node --env-file=.env scripts/check-model.ts",
+    "sermons": "node --env-file=.env scripts/collect-sermons.ts"
   }
 }
