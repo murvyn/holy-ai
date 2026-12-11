@@ -142,6 +142,33 @@ test('chat address: key, input checks, reply, and failure', async (t) => {
   assert.ok((await down.json()).error.message);
 });
 
+test('search address: book excerpts for a question, behind the key', async (t) => {
+  let asked: string | undefined;
+  const excerpt = { book: 'Read Your Bible, Pray Every Day', chapter: 'Chapter 10', text: 'Watch and pray.', url: 'https://dagbooks.org/book/x' };
+  const s = createServer(cfg('http://127.0.0.1:1/v1'), undefined, async (query) => { asked = query; return [excerpt]; });
+  await new Promise<void>((r) => s.listen(0, r));
+  t.after(() => s.close());
+  const url = `http://127.0.0.1:${(s.address() as AddressInfo).port}/v1/search`;
+  const post = (body: unknown, key = 'secret') =>
+    fetch(url, { method: 'POST', headers: { authorization: `Bearer ${key}` }, body: JSON.stringify(body) });
+
+  assert.equal((await post({ query: 'prayer' }, 'nope')).status, 401);
+  for (const bad of [{}, { query: '' }, { query: 3 }, { query: 'x'.repeat(2001) }]) {
+    assert.equal((await post(bad)).status, 400, JSON.stringify(bad).slice(0, 40));
+  }
+  assert.equal(asked, undefined);
+
+  const ok = await post({ query: 'praying every morning' });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await ok.json(), { excerpts: [excerpt] });
+  assert.equal(asked, 'praying every morning');
+});
+
+test('search address: 404 when the server has no books', async () => {
+  const r = await fetch(`${base}/v1/search`, { method: 'POST', headers: { authorization: 'Bearer secret' }, body: '{"query":"x"}' });
+  assert.equal(r.status, 404);
+});
+
 test('GET / is not served: the Lamp page lives in Quiet Time', async () => {
   assert.equal((await fetch(`${base}/`)).status, 404);
 });

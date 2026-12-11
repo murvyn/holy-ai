@@ -74,6 +74,10 @@ const video = existsSync(whisperModel)
   : undefined;
 if (!video) console.warn(`No Whisper model at ${whisperModel}: notes on YouTube sermons are off.`);
 
-createServer(cfg, (messages, options, onEvent) => chat(messages, { library, versions: { ...versions, [library.version]: library }, books, sermons, complete, video }, options, onEvent)).listen(port, host, () =>
+createServer(
+  cfg,
+  (messages, options, onEvent) => chat(messages, { library, versions: { ...versions, [library.version]: library }, books, sermons, complete, video }, options, onEvent),
+  (query) => books.search(query),
+).listen(port, host, () =>
   console.log(`Holy AI on http://${host}:${port}, model ${cfg.model} at ${cfg.modelUrl}; versions ${[library.version, ...Object.keys(versions)].join(', ')}; sermon notes ${video ? 'on' : 'off'}`),
 );
