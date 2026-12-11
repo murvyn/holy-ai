@@ -2,6 +2,7 @@ import http from 'node:http';
 import { Readable } from 'node:stream';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { isCrisis, LANGUAGES, type ChatEvent, type ChatReply, type Msg, type Options } from './chat.ts';
+import type { Excerpt } from './books.ts';
 
 export type Config = {
   apiKey: string;
@@ -80,11 +81,17 @@ function readBody(req: http.IncomingMessage): Promise<string | null> {
   });
 }
 
-export function createServer(cfg: Config, chat?: (messages: Msg[], options: Options, onEvent?: (e: ChatEvent) => void) => Promise<ChatReply>): http.Server {
+/** `search`: book excerpts for a question, for Quiet Time's own AI jobs to cite as Lamp does. */
+export function createServer(
+  cfg: Config,
+  chat?: (messages: Msg[], options: Options, onEvent?: (e: ChatEvent) => void) => Promise<ChatReply>,
+  search?: (query: string) => Promise<Excerpt[]>,
+): http.Server {
   return http.createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/health') return send(res, 200);
     const isChat = req.url === '/v1/chat' && chat !== undefined;
-    if (req.method !== 'POST' || (!isChat && req.url !== '/v1/chat/completions')) return send(res, 404, 'Not found');
+    const isSearch = req.url === '/v1/search' && search !== undefined;
+    if (req.method !== 'POST' || (!isChat && !isSearch && req.url !== '/v1/chat/completions')) return send(res, 404, 'Not found');
 
     const auth = req.headers.authorization ?? '';
     const given = auth.startsWith('Bearer ') ? auth.slice(7) : '';
@@ -101,6 +108,18 @@ export function createServer(cfg: Config, chat?: (messages: Msg[], options: Opti
       if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error();
     } catch {
       return send(res, 400, 'Body must be a JSON object');
+    }
+
+    if (isSearch) {
+      if (!short(body.query, 2000) || !(body.query as string).trim()) return send(res, 400, 'query must be text under 2000 characters');
+      try {
+        const excerpts = await search(body.query as string);
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ excerpts }));
+      } catch (e) {
+        console.error('Search failed:', e);
+        return send(res, 503, 'Holy AI could not search just now');
+      }
     }
 
     if (isChat) {
