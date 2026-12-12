@@ -42,6 +42,13 @@ export function anchors(chapters: { paragraphs: string[] }[], real?: (ref: strin
   return own.map((r, i) => r ?? own.slice(0, i).reverse().find(Boolean) ?? own.slice(i + 1).find(Boolean) ?? FALLBACK);
 }
 
+const FRONT = /^((table of )?contents|foreword)$/i;
+const isContents = (paragraphs: string[]) => paragraphs.filter((p) => /^chapter\s+\d+/i.test(p)).length >= paragraphs.length / 2;
+
+/** The chapters a plan reads, one a day: a contents list or a foreword is not a day's reading. */
+export const planChapters = <C extends { name: string; paragraphs: string[] }>(chapters: C[]): C[] =>
+  chapters.filter((c) => !FRONT.test(c.name.trim()) && !isContents(c.paragraphs));
+
 export const slugFor = (epubTitle: string): string | undefined => DAGBOOKS[epubTitle]?.slug;
 export const titleFor = (epubTitle: string): string | undefined => DAGBOOKS[epubTitle]?.title;
 
@@ -63,7 +70,8 @@ export function bookShelf({ dir, coversDir, slugOf = slugFor }: { dir: string; c
   ));
   return {
     chapter(slug, n) {
-      const c = shelf().get(slug)?.chapters[n - 1];
+      const b = shelf().get(slug);
+      const c = b && planChapters(b.chapters)[n - 1];
       return c && n >= 1 ? { name: c.name, blocks: blocks(c.paragraphs) } : null;
     },
     cover(slug) {

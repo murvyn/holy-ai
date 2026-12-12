@@ -7,7 +7,7 @@
 import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { readEpub } from '../src/books.ts';
-import { anchors, slugFor, titleFor } from '../src/bookplans.ts';
+import { anchors, planChapters, slugFor, titleFor } from '../src/bookplans.ts';
 
 const [out, kjv] = process.argv.slice(2);
 if (!out || !kjv) throw new Error('usage: make-dhm-catalogue.ts <out.json> <content/kjv>');
@@ -33,8 +33,9 @@ const books = readdirSync(dir).filter((f) => f.endsWith('.epub')).flatMap((f) =>
   const b = readEpub(join(dir, f));
   const slug = slugFor(b.title);
   if (!slug) { console.warn(`No dagbooks.org slug for "${b.title}" (${f}); left out.`); return []; }
-  const a = anchors(b.chapters, real);
-  return [{ slug, title: titleFor(b.title)!, chapters: b.chapters.map((c, i) => ({ name: c.name, anchor: a[i] })) }];
+  const chapters = planChapters(b.chapters);
+  const a = anchors(chapters, real);
+  return [{ slug, title: titleFor(b.title)!, chapters: chapters.map((c, i) => ({ name: c.name, anchor: a[i] })) }];
 }).sort((x, y) => x.title.localeCompare(y.title));
 
 mkdirSync(dirname(out), { recursive: true });

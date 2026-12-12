@@ -4,7 +4,19 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { anchors, blocks, bookShelf, firstRef, slugFor } from '../src/bookplans.ts';
+import { anchors, blocks, bookShelf, firstRef, planChapters, slugFor } from '../src/bookplans.ts';
+
+test('a plan starts at the first real chapter: contents lists and forewords are left out', () => {
+  const ch = (name: string, ...paragraphs: string[]) => ({ name, paragraphs });
+  const book = [
+    ch('Contents', 'Chapter 1: Everything Depends on the Leadership', 'Chapter 2: Decide'),
+    ch('', 'Chapter 1 Read your Bible', 'Chapter 2 Pray', 'Chapter 3 Grow'),
+    ch('Foreword', 'I would like to introduce Dr. Dag Heward-Mills.'),
+    ch('Preface', 'Why I wrote this book.'),
+    ch('Chapter 1: Loyalty', 'Chapter 1 of this book is about loyalty.', 'It matters.', 'A lot.'),
+  ];
+  assert.deepEqual(planChapters(book).map((c) => c.name), ['Preface', 'Chapter 1: Loyalty']);
+});
 
 test('a verse followed by its reference is one quote; prose stays text', () => {
   assert.deepEqual(blocks(['The north wind driveth away rain.', 'Proverbs 25:23', 'In nature…']), [
