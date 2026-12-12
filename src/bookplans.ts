@@ -1,5 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readEpub, type Book } from './books.ts';
 
 /** A chapter of a book, as the Quiet Time app shows it: prose, and Scripture quotes with their reference. */
 export type Block = { kind: 'text'; text: string } | { kind: 'quote'; text: string; ref: string };
@@ -43,3 +44,33 @@ export function anchors(chapters: { paragraphs: string[] }[], real?: (ref: strin
 
 export const slugFor = (epubTitle: string): string | undefined => DAGBOOKS[epubTitle]?.slug;
 export const titleFor = (epubTitle: string): string | undefined => DAGBOOKS[epubTitle]?.title;
+
+export type BookChapter = { name: string; blocks: Block[] };
+export type BookShelf = { chapter(slug: string, n: number): BookChapter | null; cover(slug: string): Buffer | null };
+
+/**
+ * Chapters and covers by dagbooks.org slug, for the Quiet Time app's book plans. The EPUBs are read on first use.
+ * ponytail: every book stays in memory once read (about 30 MB for all 131); evict if memory gets tight.
+ */
+export function bookShelf({ dir, coversDir, slugOf = slugFor }: { dir: string; coversDir: string; slugOf?: (title: string) => string | undefined }): BookShelf {
+  let bySlug: Map<string, Book> | undefined;
+  const shelf = () => (bySlug ??= new Map(
+    readdirSync(dir).filter((f) => f.endsWith('.epub')).flatMap((f) => {
+      const b = readEpub(join(dir, f));
+      const slug = slugOf(b.title);
+      return slug ? [[slug, b] as const] : [];
+    }),
+  ));
+  return {
+    chapter(slug, n) {
+      const c = shelf().get(slug)?.chapters[n - 1];
+      return c && n >= 1 ? { name: c.name, blocks: blocks(c.paragraphs) } : null;
+    },
+    cover(slug) {
+      // The slug becomes a filename: only the ones a book really has.
+      if (!shelf().has(slug)) return null;
+      const f = join(coversDir, `${slug}.jpg`);
+      return existsSync(f) ? readFileSync(f) : null;
+    },
+  };
+}

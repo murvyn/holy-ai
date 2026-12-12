@@ -263,3 +263,25 @@ test('chat address: a passage and recent reading are checked like any option', a
     { history: 'John 3' }, { history: Array(31).fill('John 3') },
   ]) assert.equal((await post(bad)).status, 400, JSON.stringify(bad).slice(0, 80));
 });
+
+test('book chapters and covers, behind the key', async () => {
+  const shelf = {
+    chapter: (slug: string, n: number) => (slug === 'b' && n === 1 ? { name: 'Chapter 1', blocks: [{ kind: 'text' as const, text: 'hi' }] } : null),
+    cover: (slug: string) => (slug === 'b' ? Buffer.from('JPEG') : null),
+  };
+  const s = createServer(cfg('http://127.0.0.1:1/v1'), undefined, undefined, shelf);
+  await new Promise<void>((r) => s.listen(0, r));
+  const at = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
+  const get = (path: string, key = 'secret') => fetch(at + path, { headers: key ? { authorization: `Bearer ${key}` } : {} });
+  try {
+    const ok = await get('/v1/books/b/chapters/1');
+    assert.equal(ok.status, 200);
+    assert.deepEqual(await ok.json(), { name: 'Chapter 1', blocks: [{ kind: 'text', text: 'hi' }] });
+    assert.equal((await get('/v1/books/b/chapters/2')).status, 404);
+    const cover = await get('/v1/books/b/cover');
+    assert.equal(cover.headers.get('content-type'), 'image/jpeg');
+    assert.equal(await cover.text(), 'JPEG');
+    assert.equal((await get('/v1/books/x/cover')).status, 404);
+    assert.equal((await get('/v1/books/b/chapters/1', '')).status, 401);
+  } finally { s.close(); }
+});

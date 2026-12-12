@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { anchors, blocks, firstRef, slugFor } from '../src/bookplans.ts';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { anchors, blocks, bookShelf, firstRef, slugFor } from '../src/bookplans.ts';
 
 test('a verse followed by its reference is one quote; prose stays text', () => {
   assert.deepEqual(blocks(['The north wind driveth away rain.', 'Proverbs 25:23', 'In nature…']), [
@@ -38,4 +42,20 @@ test('a reference the Bible does not have is not an anchor', () => {
   const ch = (...p: string[]) => ({ paragraphs: p });
   const real = (r: string) => !r.startsWith('Chapter');
   assert.deepEqual(anchors([ch('x', 'Chapter 3:2'), ch('y', 'John 1:1')], real), ['John 1:1', 'John 1:1']);
+});
+
+test('the shelf gives a chapter by slug and 1-based number, and the cover; anything else is null', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'holy-shelf-'));
+  mkdirSync(join(dir, 'books')); mkdirSync(join(dir, 'covers'));
+  execFileSync('zip', ['-qrX', join(dir, 'books', 'l.epub'), 'mimetype', 'META-INF', 'OEBPS'], { cwd: join(import.meta.dirname, 'fixtures', 'epub') });
+  writeFileSync(join(dir, 'covers', 'loyalty.jpg'), 'JPEG');
+  const shelf = bookShelf({ dir: join(dir, 'books'), coversDir: join(dir, 'covers'), slugOf: (t) => (t === 'Loyalty & Faith' ? 'loyalty' : undefined) });
+  assert.equal(shelf.chapter('loyalty', 2)?.name, 'Chapter 2: Stages');
+  assert.ok(shelf.chapter('loyalty', 1)?.blocks.length);
+  assert.equal(shelf.chapter('loyalty', 3), null);
+  assert.equal(shelf.chapter('loyalty', 0), null);
+  assert.equal(shelf.chapter('nope', 1), null);
+  assert.equal(shelf.cover('loyalty')?.toString(), 'JPEG');
+  assert.equal(shelf.cover('../loyalty'), null);
+  assert.equal(shelf.cover('nope'), null);
 });

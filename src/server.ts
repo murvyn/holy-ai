@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { Readable } from 'node:stream';
 import { timingSafeEqual, createHash } from 'node:crypto';
+import type { BookShelf } from './bookplans.ts';
 import { isCrisis, LANGUAGES, type ChatEvent, type ChatReply, type Msg, type Options } from './chat.ts';
 import type { Excerpt } from './books.ts';
 
@@ -86,9 +87,26 @@ export function createServer(
   cfg: Config,
   chat?: (messages: Msg[], options: Options, onEvent?: (e: ChatEvent) => void) => Promise<ChatReply>,
   search?: (query: string) => Promise<Excerpt[]>,
+  books?: BookShelf,
 ): http.Server {
   return http.createServer(async (req, res) => {
     if (req.method === 'GET' && req.url === '/health') return send(res, 200);
+    // The Quiet Time app's book plans: GET /v1/books/<slug>/chapters/<n> and /v1/books/<slug>/cover.
+    const book = req.method === 'GET' && books ? req.url?.match(/^\/v1\/books\/([a-z0-9-]+)\/(?:chapters\/(\d+)|(cover))$/) : null;
+    if (book) {
+      const auth = req.headers.authorization ?? '';
+      if (!auth.startsWith('Bearer ') || !sameKey(auth.slice(7), cfg.apiKey)) return send(res, 401, 'Wrong or missing key');
+      if (book[3]) {
+        const jpeg = books!.cover(book[1]);
+        if (!jpeg) return send(res, 404, 'No such cover');
+        res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=604800' });
+        return res.end(jpeg);
+      }
+      const chapter = books!.chapter(book[1], Number(book[2]));
+      if (!chapter) return send(res, 404, 'No such chapter');
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify(chapter));
+    }
     const isChat = req.url === '/v1/chat' && chat !== undefined;
     const isSearch = req.url === '/v1/search' && search !== undefined;
     if (req.method !== 'POST' || (!isChat && !isSearch && req.url !== '/v1/chat/completions')) return send(res, 404, 'Not found');

@@ -5,6 +5,7 @@ import { chat, modelComplete } from './chat.ts';
 import { loadLibrary, ollamaEmbed } from './library.ts';
 import { openaiEmbed } from './vectors.ts';
 import { loadBooks } from './books.ts';
+import { bookShelf } from './bookplans.ts';
 import { loadVideos } from './videos.ts';
 import { loadSermonLibrary } from './sermons.ts';
 
@@ -74,10 +75,15 @@ const video = existsSync(whisperModel)
   : undefined;
 if (!video) console.warn(`No Whisper model at ${whisperModel}: notes on YouTube sermons are off.`);
 
+// Read once in the background, so the first reader of a book plan doesn't wait the ~7 s it takes.
+const shelf = bookShelf({ dir: env.BOOKS_DIR ?? join(data, 'books'), coversDir: env.COVERS_DIR ?? join(data, 'covers') });
+setTimeout(() => shelf.chapter('', 1), 1000).unref();
+
 createServer(
   cfg,
   (messages, options, onEvent) => chat(messages, { library, versions: { ...versions, [library.version]: library }, books, sermons, complete, video }, options, onEvent),
   (query) => books.search(query),
+  shelf,
 ).listen(port, host, () =>
   console.log(`Holy AI on http://${host}:${port}, model ${cfg.model} at ${cfg.modelUrl}; versions ${[library.version, ...Object.keys(versions)].join(', ')}; sermon notes ${video ? 'on' : 'off'}`),
 );
