@@ -16,9 +16,12 @@ export type ChatEvent =
   | { status: 'video'; id: string; title: string; channel: string; duration: number } // the sermon notes are on
   | { status: 'listening'; title: string } // writing it down
   | { delta: string };
-/** `version`: the Bible version the verses are quoted from. `video`: the sermon notes were taken on. */
+/**
+ * `version`: the Bible version the verses are quoted from. `video`: the sermon notes were taken on.
+ * `topic`: a subject Quiet Time could make a 7-day plan on ("Fear of God"), when the question is one.
+ */
 export type ChatReply = {
-  answer: string; verses: Verse[]; sources: Excerpt[]; covered: boolean; crisis: boolean; version: string;
+  answer: string; verses: Verse[]; sources: Excerpt[]; covered: boolean; crisis: boolean; version: string; topic?: string;
   video?: { id: string; title: string; channel: string; duration: number };
 };
 /** The reader's settings in Lamp. */
@@ -66,8 +69,9 @@ const SCHEMA = {
     answer: { type: 'string' },
     verses: { type: 'array', items: { type: 'string' } },
     books: { type: 'array', items: { type: 'string' } },
+    topic: { type: 'string' },
   },
-  required: ['covered', 'answer', 'verses', 'books'],
+  required: ['covered', 'answer', 'verses', 'books', 'topic'],
   additionalProperties: false,
 };
 
@@ -399,7 +403,8 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
     }
     if (typeof cited !== 'string') {
       const answer = nameBooks(unquote(tidy(reply.answer), shown), excerpts);
-      return { answer, ...cited, covered: true };
+      const topic = typeof reply.topic === 'string' ? reply.topic.trim() : '';
+      return { answer, ...cited, covered: true, ...(topic && topic.length <= 80 && { topic }) };
     }
     problem = cited;
   }

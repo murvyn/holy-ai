@@ -708,3 +708,12 @@ test('notes may cite a whole chapter the preacher points to, if the chapter exis
   const bad = await chat([{ role: 'user', content: 'https://youtu.be/abc12345678' }], { library: real, complete: no.complete, video: async () => psalm });
   assert.equal(bad.covered, false);
 });
+
+test('a subject for a quiet-time plan comes back trimmed; none, too long, or no answer gives none', async () => {
+  const cited = { answer: 'Remain in Him [John 15:4].', verses: ['John 15:4'], books: [] };
+  assert.equal((await ask(model({ covered: true, ...cited, topic: '  Abiding in Christ ' }))).topic, 'Abiding in Christ');
+  assert.equal((await ask(model({ covered: true, ...cited, topic: '' }))).topic, undefined);
+  assert.equal((await ask(model({ covered: true, ...cited, topic: 'x'.repeat(81) }))).topic, undefined);
+  assert.equal((await ask(model({ covered: false, answer: '', verses: [], books: [], topic: 'Prayer' }))).topic, undefined);
+  assert.equal((await ask(model(), 'I want to end my life')).topic, undefined);
+});
