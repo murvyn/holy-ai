@@ -104,7 +104,7 @@ function check(
     if (!excerpts[n - 1]) return `${tag} is not one of the book excerpts you were given.`;
     sources.set(n, excerpts[n - 1]);
   }
-  if (!cited.size && !rules.verseOptional) return 'It cited no verse. List the verses you used, and cite them in square brackets like [John 15:4].';
+  if (!cited.size && !rules.verseOptional) return 'It cited no verse. Even when the person asks only for a book, add a verse it rests on, cited in square brackets like [John 15:4], and list it.';
   // A chapter:verse left over is a citation that couldn't be checked.
   const rest = text.replace(REF, '');
   if (/\d+:\d+/.test(rest)) return 'Write every citation in full, as Book C:V.';
