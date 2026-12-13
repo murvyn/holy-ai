@@ -318,7 +318,8 @@ const withBooks = (reply: object) => {
 
 test('book excerpts are shown to the model, labelled, and cited ones come back as sources', async () => {
   const { r, shownToModel } = await withBooks({ covered: true, answer: 'Stay faithful [John 15:4], as [B1] teaches.', verses: [], books: ['B1'] });
-  assert.match(shownToModel, /\[B1\] Loyalty and Disloyalty, Chapter 1: Why Loyalty\?\n.*stewards/);
+  // The writer is named, so an answer can say who teaches it rather than "one writer".
+  assert.match(shownToModel, /\[B1\] Loyalty and Disloyalty, by Dag Heward-Mills, Chapter 1: Why Loyalty\?\n.*stewards/);
   assert.match(shownToModel, /\[B2\] Faith Secrets/);
   assert.deepEqual(r.sources, [excerpts[0]]);
   assert.equal(r.answer, 'Stay faithful [John 15:4], as (Loyalty and Disloyalty) teaches.');
