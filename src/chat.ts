@@ -54,6 +54,8 @@ const CRISIS = /suicid|kill(ing)? myself|end(ing)? (it all|my (own )?life)|tak(e
 
 const prompt = (name: string) => readFileSync(join(import.meta.dirname, '..', 'prompts', name), 'utf8');
 const SYSTEM = prompt('chat.md');
+// ponytail: every book in the library is Dag Heward-Mills's (dagbooks.org); carry a writer per book if others are added.
+const WRITER = 'Dag Heward-Mills';
 const SUGGEST = prompt('suggest.md');
 const NOTES = prompt('notes.md');
 const REFS_SCHEMA = {
@@ -341,7 +343,7 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
     `Passages (${library.version}):\n\n` +
     passages.map((p) => p.map((v) => `${v.ref} ${v.text}`).join('\n')).join('\n\n') +
     (excerpts.length
-      ? '\n\nBook excerpts:\n\n' + excerpts.map((e, i) => `[B${i + 1}] ${e.kind === 'sermon' ? 'Sermon: ' : ''}${[e.book, e.chapter].filter(Boolean).join(', ')}\n${e.text}`).join('\n\n')
+      ? '\n\nBook excerpts:\n\n' + excerpts.map((e, i) => `[B${i + 1}] ${e.kind === 'sermon' ? 'Sermon: ' : ''}${[e.kind === 'sermon' ? e.book : `${e.book}, by ${WRITER}`, e.chapter].filter(Boolean).join(', ')}\n${e.text}`).join('\n\n')
       : '') +
     (recent.length
       ? `\n\nFrom the reader's recent reading (they read these lately and they bear on this question: connect to one in a sentence, like "As you read in ${recent[0][0].ref}, ...", and cite it):\n\n` +
