@@ -61,6 +61,13 @@ test('a shortened book name works when only one book starts that way', async () 
   assert.equal(lib.verse('Ps 23:1')!.ref, 'Psalms 23:1');
 });
 
+test('"Phil" is Philippians and "Phlm" is Philemon, as models write them', async () => {
+  const lib = await load();
+  assert.equal(lib.verse('Phil 4:6')!.ref, 'Philippians 4:6');
+  assert.equal(lib.verse('Phlm 1:1')!.ref, 'Philemon 1:1');
+  assert.equal(lib.verse('Philem 1:1')!.ref, 'Philemon 1:1');
+});
+
 test('search can be kept to chosen chapters, as for a reader’s recent reading', async () => {
   const lib = await load();
   const near = await lib.search('zzzz', 1, ['Psalms 23']);
