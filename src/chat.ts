@@ -290,9 +290,12 @@ const DISPUTED = /predestin|\belect(ion|ed)?\b|free will|calvinis|arminian|once 
 const SIDES = /\b(some|many|most) (christians|believers|traditions|teachers|churches|scholars|read|see|hold|believe|understand|take|interpret)|\bothers?\b|another view|other views?|one view|on the other hand|christians (differ|disagree)/i;
 
 /** Short answers are the default; the limits are a little above what the prompt asks, and the retry asks again. */
+/** Given with every question (see `always` in answerFrom). */
+export const ALWAYS = ['John 3:3', 'John 3:16', 'Acts 3:19', 'I John 1:9', 'II Corinthians 5:17', 'Romans 10:9', 'John 14:26', 'John 16:13', 'Hebrews 13:17', 'I Peter 5:2'];
+
 const LENGTH = {
   // Rewritten only when far too long: a rewrite costs the reader ten seconds and a second answer on screen.
-  short: { asks: '60 to 100 words', max: 180, retry: 100 },
+  short: { asks: '70 to 120 words', max: 200, retry: 120 },
   detailed: { asks: '150 to 250 words', max: 400, retry: 250 },
 };
 
@@ -334,7 +337,10 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
     ...ideas,
     ...inVersion(found),
   ];
-  const shown = [...passages, ...recent].flat();
+  // The gospel's call, the Holy Spirit and the church's shepherds, given with every question so an answer about sin
+  // can always end where the Bible does: search alone rarely brings these back for a question about one sin.
+  const always = ALWAYS.map((r) => library.expand(r)).filter((p) => p.length);
+  const shown = [...passages, ...recent, ...always].flat();
   const recentRefs = new Set(recent.flat().map((v) => v.ref));
   // Sermon moments join the book excerpts (the same setting turns both off).
   const excerpts = books ? [...await books.search(asked.join('\n')), ...(await deps.sermons?.search(asked.join('\n')) ?? [])] : [];
@@ -348,6 +354,10 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
     (recent.length
       ? `\n\nFrom the reader's recent reading (they read these lately and they bear on this question: connect to one in a sentence, like "As you read in ${recent[0][0].ref}, ...", and cite it):\n\n` +
         recent.map((p) => p.map((v) => `${v.ref} ${v.text}`).join('\n')).join('\n\n')
+      : '') +
+    (always.length
+      ? '\n\nAlways given (the way back to God, the Holy Spirit and the church\'s shepherds; use them only where they fit the question):\n\n' +
+        always.map((p) => p.map((v) => `${v.ref} ${v.text}`).join('\n')).join('\n')
       : '') +
     (words.length
       ? `\n\nOriginal words in ${passage!.ref}:\n` +
@@ -377,7 +387,7 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
     if (reply?.covered === false) {
       // It named passages for this question itself, so "nothing to say" is usually the model being timid.
       if (attempt > 0 || !ideas.length) break;
-      problem = 'The passages do bear on this question. Answer from them, giving the main views where Christians differ.';
+      problem = 'The passages do bear on this question. Answer from them.';
       continue;
     }
     if (typeof reply?.answer !== 'string') continue;
