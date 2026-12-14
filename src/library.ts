@@ -27,6 +27,8 @@ function readKjv(dir: string) {
 const SHORT: Record<string, string> = {
   jn: 'john', jhn: 'john', mt: 'matthew', mk: 'mark', mrk: 'mark', lk: 'luke', jas: 'james',
   dt: 'deuteronomy', jdg: 'judges', phm: 'philemon', php: 'philippians', pss: 'psalms',
+  // "Phil" starts both Philippians and Philemon; by convention it is Philippians.
+  phil: 'philippians', phlm: 'philemon',
 };
 
 const bookKey = (name: string) =>
