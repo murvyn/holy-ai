@@ -718,3 +718,21 @@ test('a subject for a quiet-time plan comes back trimmed; none, too long, or no 
   assert.equal((await ask(model({ covered: false, answer: '', verses: [], books: [], topic: 'Prayer' }))).topic, undefined);
   assert.equal((await ask(model(), 'I want to end my life')).topic, undefined);
 });
+
+test('the way back to God, the Holy Spirit and the shepherds are given with every question, and can be cited', async () => {
+  const gospel: Verse[] = [
+    { ref: 'John 3:3', text: 'Unless a man is born again, he cannot see the kingdom of God.' },
+    { ref: 'I John 1:9', text: 'If we confess our sins, He is faithful and just to forgive us.' },
+    { ref: 'John 14:26', text: 'The Advocate, the Holy Spirit, will teach you all things.' },
+  ];
+  const all = [...found, ...gospel];
+  const lib: Library = { ...library, verse: (r) => all.find((v) => v.ref === r), expand: (r) => all.filter((v) => v.ref === r) };
+  let sent = '';
+  const reply = await chat([{ role: 'user', content: 'Is lying a sin?' }], {
+    library: lib,
+    complete: async (_s, user, schema: any) =>
+      schema.properties.refs ? '{"refs":[]}' : ((sent = user), JSON.stringify(yes('Confess it [I John 1:9] and be born again [John 3:3].'))),
+  });
+  assert.match(sent, /Always given[\s\S]*John 3:3 Unless a man is born again[\s\S]*John 14:26/);
+  assert.deepEqual(reply.verses.map((v) => v.ref), ['I John 1:9', 'John 3:3']);
+});
