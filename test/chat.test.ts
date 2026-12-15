@@ -91,6 +91,7 @@ test('a greeting or thanks gets a warm reply, not "not covered"; the model write
   for (const hi of ['hi', 'Hello!', 'hey there', 'Good morning', 'Hi Lamp']) {
     const r = await say(hi);
     assert.equal(r.covered, true, hi);
+    assert.equal(r.greeting, true, hi);
     assert.match(r.answer, /^Hi!/, hi);
   }
   for (const thanks of ['thanks', 'Thank you so much!', 'God bless you', 'amen']) assert.match((await say(thanks)).answer, /^Amen|^You're welcome/, thanks);
