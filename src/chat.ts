@@ -49,6 +49,10 @@ const HELP =
   'You can talk to someone at any hour: Samaritans on 116 123 (UK and Ireland), or call or text 988 (US and Canada). ' +
   'Please also tell someone near you today.';
 const COMFORT = ['Psalms 34:18', 'Matthew 11:28'];
+// A message that is only a hello or a thank-you: no passage to search, so it was answered "not covered".
+export const GREETING = /^\s*(hi+|hello|hey|hiya|good (morning|afternoon|evening|night)|greetings|shalom|thanks?( you)?( so much| a lot)?|thank u|ty|god bless( you)?|bless you|amen)( (there|lamp|everyone|all))?\s*[!.?]*\s*$/i;
+const HELLO = "Hi! I'm Lamp. Ask me anything about the Bible: a passage, a person in it, or something you're facing, and I'll answer from Scripture and the books.";
+const WELCOME = "You're welcome. God bless you! Ask me anything else whenever you like.";
 // A plain word check, so help never depends on the model.
 const CRISIS = /suicid|kill(ing)? myself|end(ing)? (it all|my (own )?life)|tak(e|ing) my (own )?life|want(ed)? to die(?! to (self|sin|the flesh))|(don'?t|do not|don’t) want to (live|be alive|be here)\b(?! (in|with|like))|self[- ]?harm|(hurt|cut)(ting)? myself|no reason to live|better off dead/i;
 
@@ -432,7 +436,12 @@ export async function chat(messages: Msg[], deps: Deps, options: Options = {}, o
   // No model here: it once told a person who wanted to die about longing for a heavenly home.
   const library = deps.versions?.[options.version ?? ''] ?? deps.library;
   if (crisis) return { answer: HELP, verses: COMFORT.flatMap((r) => library.expand(r)), sources: [], covered: false, crisis, version: library.version };
-  const id = deps.video ? youtubeId(messages.at(-1)!.content) : null;
+  const last = messages.at(-1)!.content;
+  if (GREETING.test(last)) {
+    const answer = /^\s*(h|g(ood|reet)|s)/i.test(last) ? HELLO : /amen/i.test(last) ? 'Amen! Ask me anything else whenever you like.' : WELCOME;
+    return { answer, verses: [], sources: [], covered: true, crisis, version: library.version };
+  }
+  const id = deps.video ? youtubeId(last) : null;
   if (id) return { ...(await notesFrom(messages, id, deps, options, onEvent)), crisis, version: library.version };
   return { ...(await answerFrom(messages, deps, options, onEvent)), crisis, version: library.version };
 }

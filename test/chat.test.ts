@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { chat, modelComplete, NOT_COVERED, type Complete } from '../src/chat.ts';
+import { chat, GREETING, modelComplete, NOT_COVERED, type Complete } from '../src/chat.ts';
 import type { Library, Verse } from '../src/library.ts';
 
 const found: Verse[] = [
@@ -85,6 +85,20 @@ test('the model saying it is not covered is not retried', async () => {
   assert.equal(m.calls, 1);
 });
 
+test('a greeting or thanks gets a warm reply, not "not covered"; the model writes nothing', async () => {
+  let asked = 0;
+  const say = (content: string) => chat([{ role: 'user', content }], { library, complete: async () => (asked++, '{}') });
+  for (const hi of ['hi', 'Hello!', 'hey there', 'Good morning', 'Hi Lamp']) {
+    const r = await say(hi);
+    assert.equal(r.covered, true, hi);
+    assert.match(r.answer, /^Hi!/, hi);
+  }
+  for (const thanks of ['thanks', 'Thank you so much!', 'God bless you', 'amen']) assert.match((await say(thanks)).answer, /^Amen|^You're welcome/, thanks);
+  assert.equal(asked, 0);
+  // A question that starts with a greeting is still a question.
+  assert.equal(GREETING.test('hi, what does John 3:16 mean?'), false);
+});
+
 test('crisis: real help and chosen comfort verses; the model writes nothing', async () => {
   const comfort = [{ ref: 'Psalms 34:18', text: 'The LORD is near to the brokenhearted.' }];
   let asked = 0;
@@ -100,7 +114,7 @@ test('crisis: real help and chosen comfort verses; the model writes nothing', as
 
 test('a model that is down is an error otherwise', async () => {
   const complete: Complete = async () => { throw new Error('down'); };
-  await assert.rejects(chat([{ role: 'user', content: 'hello' }], { library, complete }));
+  await assert.rejects(chat([{ role: 'user', content: 'What is grace?' }], { library, complete }));
 });
 
 test('modelComplete asks the configured model for the given shape', async () => {
