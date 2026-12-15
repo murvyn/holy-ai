@@ -22,6 +22,8 @@ export type ChatEvent =
  */
 export type ChatReply = {
   answer: string; verses: Verse[]; sources: Excerpt[]; covered: boolean; crisis: boolean; version: string; topic?: string;
+  /** Only a hello or a thank-you: answered without the library, so it need not count as a question. */
+  greeting?: true;
   video?: { id: string; title: string; channel: string; duration: number };
 };
 /** The reader's settings in Lamp. */
@@ -439,7 +441,7 @@ export async function chat(messages: Msg[], deps: Deps, options: Options = {}, o
   const last = messages.at(-1)!.content;
   if (GREETING.test(last)) {
     const answer = /^\s*(h|g(ood|reet)|s)/i.test(last) ? HELLO : /amen/i.test(last) ? 'Amen! Ask me anything else whenever you like.' : WELCOME;
-    return { answer, verses: [], sources: [], covered: true, crisis, version: library.version };
+    return { answer, verses: [], sources: [], covered: true, crisis, version: library.version, greeting: true };
   }
   const id = deps.video ? youtubeId(last) : null;
   if (id) return { ...(await notesFrom(messages, id, deps, options, onEvent)), crisis, version: library.version };
