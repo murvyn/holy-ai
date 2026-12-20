@@ -767,3 +767,27 @@ test('a question with an old KJV word is told its meaning and given its verse', 
   await chat([{ role: 'user', content: 'what does charity mean' }], { library, complete });
   assert.match(seen[0].s, /"charity" in the KJV means "love"/);
 });
+
+test('headline, answer and follow-up read as one answer, and stream in that order', async () => {
+  const { chatSoFar } = await import('../src/chat.ts');
+  const r = await ask(model({ covered: true, headline: 'Stay close to Him.', answer: 'He says remain [John 15:4].', followUp: 'What is pulling you away?', verses: ['John 15:4'], books: [], topic: '' }));
+  assert.equal(r.answer, 'Stay close to Him.\n\nHe says remain [John 15:4].\n\nWhat is pulling you away?');
+  assert.equal(chatSoFar('{"covered":true,"headline":"Stay clo'), 'Stay clo');
+  assert.equal(chatSoFar('{"covered":true,"headline":"Stay.","answer":"He sa'), 'Stay.\n\nHe sa');
+  assert.equal(chatSoFar('{"headline":"A.","answer":"B [John 15:4].","followUp":"C?","verses":[]}'), 'A.\n\nB [John 15:4].\n\nC?');
+});
+
+test('a question about sin gets no follow-up question', async () => {
+  const r = await ask(model({ covered: true, headline: 'Yes, it is.', answer: 'See [John 15:4].', followUp: 'Is there a struggle you carry?', verses: ['John 15:4'], books: [], topic: '' }), 'Is lying a sin?');
+  assert.equal(r.answer, 'Yes, it is.\n\nSee [John 15:4].');
+});
+
+test('a name shared by several people gets no one-line headline', async () => {
+  const r = await ask(model({ covered: true, headline: 'Mary was the mother of Jesus and sister of Martha.', answer: 'There are several [John 15:4].', followUp: '', verses: ['John 15:4'], books: [], topic: '' }), 'Who was Mary?');
+  assert.equal(r.answer, 'There are several [John 15:4].');
+});
+
+test('the stream leaves out what the final answer will drop', async () => {
+  const { chatSoFar } = await import('../src/chat.ts');
+  assert.equal(chatSoFar('{"headline":"A.","answer":"B.","followUp":"C?"}', { headline: true, followUp: true }), 'B.');
+});
