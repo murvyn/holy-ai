@@ -791,3 +791,16 @@ test('the stream leaves out what the final answer will drop', async () => {
   const { chatSoFar } = await import('../src/chat.ts');
   assert.equal(chatSoFar('{"headline":"A.","answer":"B.","followUp":"C?"}', { headline: true, followUp: true }), 'B.');
 });
+
+test('"just the title" keeps the plain answer shape: no headline or follow-up fields asked for', async () => {
+  const seen: { s: string; schema: any }[] = [];
+  const complete: Complete = async (s, _u, schema: any) => {
+    if (schema.properties.refs) return '{"refs":[]}';
+    seen.push({ s, schema });
+    return JSON.stringify({ covered: true, answer: 'The book is X [John 15:4].', verses: ['John 15:4'], books: [], topic: '' });
+  };
+  const r = await chat([{ role: 'user', content: 'a book on poverty?' }, { role: 'assistant', content: 'Yes.' }, { role: 'user', content: 'i dont want verses i want just the book title' }], { library, complete });
+  assert.equal(r.answer, 'The book is X [John 15:4].');
+  assert.equal('headline' in seen[0].schema.properties, false);
+  assert.doesNotMatch(seen[0].s, /"headline"/);
+});
