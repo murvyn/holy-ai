@@ -1,3 +1,4 @@
+import { oldWords } from './old-words.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Library, Verse } from './library.ts';
@@ -45,7 +46,7 @@ const strongsKey = (s: string) => s.trim().toUpperCase().replace(/^([GH])0*/, '$
 export const LANGUAGES = ['English', 'French', 'Spanish', 'Portuguese', 'German'];
 type Deps = { library: Library; versions?: Record<string, Library>; books?: Pick<Books, 'search'>; sermons?: Pick<Books, 'search'>; complete: Complete; video?: Videos };
 
-export const NOT_COVERED = "My library doesn't cover that yet.";
+export const NOT_COVERED = "I couldn't find that in the Bible or my books. Could you tell me a little more: a passage, a person, or what you're facing?";
 const HELP =
   "I'm really glad you told me. If you might be in danger now, call your local emergency number. " +
   'You can talk to someone at any hour: Samaritans on 116 123 (UK and Ireland), or call or text 988 (US and Canada). ' +
@@ -164,6 +165,8 @@ const tidy = (answer: string) => {
     .replace(/^[ \t]*\**[ \t]*(verses|books)[ \t]*\**[ \t]*:.*$/gim, '')
     // The prompt's own labels echoed back: "(Original words: 28: agapōsin (G25))".
     .replace(/\s*\(Original words:[^()]*(?:\([^()]*\)[^()]*)*\)/gi, '')
+    // The reply's own JSON field leaking into the answer: "{verses: [Genesis 1:28]}".
+    .replace(/\s*\{\s*"?(?:verses|books)"?\s*:[^}]*\}\s*$/i, '')
     .replace(/\*\*/g, '').replace(/\n{3,}/g, '\n\n').trim();
   // A closing line of nothing but citations, each already made above, says them twice.
   const lines = text.split('\n');
@@ -307,6 +310,7 @@ const LENGTH = {
 
 async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent?: (e: ChatEvent) => void) {
   const { complete } = deps;
+  const started = Date.now();
   onEvent?.({ status: 'searching' });
   // Search runs on the main version; the model and the reader see the chosen one.
   const library = deps.versions?.[options.version ?? ''] ?? deps.library;
@@ -316,7 +320,9 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
   const words = (passage?.words ?? []).filter((w) => w.words.length);
   const example = words[0]?.words[0];
   const given = new Set(words.flatMap((w) => w.words.map((x) => strongsKey(x.strongs))));
-  const system = SYSTEM.replace('60 to 100 words', size.asks) +
+  const asked = messages.filter((m) => m.role === 'user').slice(-2).map((m) => m.content);
+  const archaic = oldWords(asked.join(' '));
+  const system = SYSTEM.replace('60 to 100 words', size.asks) + archaic.note +
     (options.language && options.language !== 'English'
       ? `\n- Write the answer in ${options.language}. Keep every citation exactly as the passages are labelled, like [John 15:4].`
       : '') +
@@ -325,10 +331,9 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
       ? `\n- To explain an original word, use only the words under "Original words": write the word as given with its number, like ${example.translit} (${example.strongs}), and give the meaning listed. Never name any other Greek or Hebrew word.`
       : '') +
     '';
-  const asked = messages.filter((m) => m.role === 'user').slice(-2).map((m) => m.content);
   const conversation = messages.slice(-6).map((m) => `${m.role === 'user' ? 'Person' : 'You'}: ${m.content}`).join('\n');
   // Search alone matches words too literally (grief, "who was David?"), so ask for passages as well.
-  const ideas = await suggested(conversation, library, complete);
+  const ideas = [...archaic.refs.map((r) => library.expand(r).slice(0, 15)).filter((p) => p.length), ...(await suggested(conversation, library, complete))];
   // Search runs on the main version; what it finds is read in the chosen one.
   const inVersion = (found: Verse[][]) =>
     library === deps.library ? found : found.map((p) => p.flatMap((v) => library.verse(v.ref)?.text.trim() ? library.verse(v.ref)! : [])).filter((p) => p.length);
@@ -422,11 +427,12 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
     if (typeof cited !== 'string') {
       const answer = nameBooks(unquote(tidy(reply.answer), shown), excerpts);
       const topic = typeof reply.topic === 'string' ? reply.topic.trim() : '';
+      console.info(`Answered in ${Math.round((Date.now() - started) / 1000)}s, ${attempt + 1} draft(s)`);
       return { answer, ...cited, covered: true, ...(topic && topic.length <= 80 && { topic }) };
     }
     problem = cited;
   }
-  if (problem) console.warn(`Not covered after a retry: ${problem}`);
+  console.warn(`Not covered after ${Math.round((Date.now() - started) / 1000)}s${problem ? `: ${problem}` : ''}`);
   return { answer: NOT_COVERED, verses: [] as Verse[], sources: [] as Excerpt[], covered: false };
 }
 
