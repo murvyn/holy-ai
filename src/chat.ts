@@ -45,7 +45,7 @@ const strongsKey = (s: string) => s.trim().toUpperCase().replace(/^([GH])0*/, '$
 export const LANGUAGES = ['English', 'French', 'Spanish', 'Portuguese', 'German'];
 type Deps = { library: Library; versions?: Record<string, Library>; books?: Pick<Books, 'search'>; sermons?: Pick<Books, 'search'>; complete: Complete; video?: Videos };
 
-export const NOT_COVERED = "My library doesn't cover that yet.";
+export const NOT_COVERED = "I couldn't find that in the Bible or my books. Could you tell me a little more: a passage, a person, or what you're facing?";
 const HELP =
   "I'm really glad you told me. If you might be in danger now, call your local emergency number. " +
   'You can talk to someone at any hour: Samaritans on 116 123 (UK and Ireland), or call or text 988 (US and Canada). ' +
