@@ -84,6 +84,30 @@ const SCHEMA = {
   additionalProperties: false,
 };
 
+/** The chat's reply: a one-line direct answer first, the fuller answer, and a question only when there is a real next step. */
+const CHAT_SCHEMA = {
+  ...SCHEMA,
+  properties: {
+    covered: SCHEMA.properties.covered,
+    headline: { type: 'string' },
+    answer: SCHEMA.properties.answer,
+    followUp: { type: 'string' },
+    verses: SCHEMA.properties.verses,
+    books: SCHEMA.properties.books,
+    topic: SCHEMA.properties.topic,
+  },
+  required: ['covered', 'headline', 'answer', 'followUp', 'verses', 'books', 'topic'],
+};
+
+/** A question about sin: "is lying a sin?", "sinful". */
+const SIN_QUESTION = /\bsin(s|ful|ning)?\b/i;
+
+/** "Who was Mary?": the answer must list each person, so there is no single headline. */
+const SHARED_NAME = /^\W*who\s+(?:was|is|were|are)\s+(?:the\s+)?(?:mary|marys|john|james|herod|judas|simon|philip|joseph|zechariah|ananias|jesus'?s? brothers?)\W*$/i;
+
+/** "just the title", "no verses": the person is asking for a format, not a topic; these keep the plain answer shape. */
+const FORMAT_ASK = /\b(?:just|only)\b.*\b(?:titles?|names?|books?)\b|\b(?:no|without|don'?t want|dont want)\s+verses?\b/i;
+
 const REF = /(?:\b(?:[123]|I{1,3})\s+)?\b[A-Z][a-z]+(?:\s+of\s+[A-Z][a-z]+)?\s+\d+:\d+(?:\s*-\s*\d+)?/g;
 const CHAPTER = /((?:\b(?:[123]|I{1,3})\s+)?\b[A-Z][a-z]+(?:\s+of\s+[A-Z][a-z]+)?)\s+(\d+)\b/g;
 const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -261,9 +285,9 @@ function unquote(answer: string, shown: Verse[]): string {
   return answer.replace(/["“]([^"“”]+)["”]/g, (all, quote) => (source.includes(words(quote)) ? all : quote));
 }
 
-/** The "answer" string of a reply the model is still writing, as far as it has got. */
-export function answerSoFar(json: string): string {
-  const key = json.match(/"answer"\s*:\s*"/);
+/** A string field of a reply the model is still writing, as far as it has got. */
+function fieldSoFar(json: string, name: string): string {
+  const key = json.match(new RegExp(`"${name}"\\s*:\\s*"`));
   if (!key) return '';
   let out = '';
   for (let i = key.index! + key[0].length; i < json.length; i++) {
@@ -284,6 +308,16 @@ export function answerSoFar(json: string): string {
   }
   return out;
 }
+
+/** The "answer" string of a reply the model is still writing, as far as it has got. */
+export const answerSoFar = (json: string) => fieldSoFar(json, 'answer');
+
+const parts = (r: { headline?: unknown; answer?: unknown; followUp?: unknown }) =>
+  [r.headline, r.answer, r.followUp].map((x) => (typeof x === 'string' ? x.trim() : '')).filter(Boolean).join('\n\n');
+
+/** What the reader sees so far: the headline, then the answer, then the follow-up, as the model writes them in that order. */
+export const chatSoFar = (json: string, drop: { headline?: boolean; followUp?: boolean } = {}) =>
+  parts({ headline: drop.headline ? '' : fieldSoFar(json, 'headline'), answer: fieldSoFar(json, 'answer'), followUp: drop.followUp ? '' : fieldSoFar(json, 'followUp') });
 
 /**
  * Questions Christians answer differently. The prompt already asks for the main views on these; an answer
@@ -322,6 +356,7 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
   const given = new Set(words.flatMap((w) => w.words.map((x) => strongsKey(x.strongs))));
   const asked = messages.filter((m) => m.role === 'user').slice(-2).map((m) => m.content);
   const archaic = oldWords(asked.join(' '));
+  const plain = FORMAT_ASK.test(asked.at(-1) ?? '');
   const system = SYSTEM.replace('60 to 100 words', size.asks) + archaic.note +
     (options.language && options.language !== 'English'
       ? `\n- Write the answer in ${options.language}. Keep every citation exactly as the passages are labelled, like [John 15:4].`
@@ -331,6 +366,8 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
       ? `\n- To explain an original word, use only the words under "Original words": write the word as given with its number, like ${example.translit} (${example.strongs}), and give the meaning listed. Never name any other Greek or Hebrew word.`
       : '') +
     '';
+  // The plain shape has no headline or follow-up fields, so their instructions go too.
+  const plainSystem = system.split('\n').filter((l) => !l.startsWith('- "headline"') && !l.startsWith('- "followUp"')).join('\n');
   const conversation = messages.slice(-6).map((m) => `${m.role === 'user' ? 'Person' : 'You'}: ${m.content}`).join('\n');
   // Search alone matches words too literally (grief, "who was David?"), so ask for passages as well.
   const ideas = [...archaic.refs.map((r) => library.expand(r).slice(0, 15)).filter((p) => p.length), ...(await suggested(conversation, library, complete))];
@@ -388,16 +425,23 @@ async function answerFrom(messages: Msg[], deps: Deps, options: Options, onEvent
     let sent = '';
     // ponytail: re-reads the whole reply on every token; fine for a few hundred words.
     const onText = onEvent && ((soFar: string) => {
-      const text = answerSoFar(soFar);
+      const text = plain ? answerSoFar(soFar) : chatSoFar(soFar, { headline: SHARED_NAME.test(asked.at(-1) ?? ''), followUp: SIN_QUESTION.test(asked.at(-1) ?? '') });
       if (text.length > sent.length && text.startsWith(sent)) onEvent({ delta: text.slice(sent.length) });
       sent = text;
     });
-    const raw = await complete(system, user + note, SCHEMA, onText);
+    const raw = await complete(plain ? plainSystem : system, user + note, plain ? SCHEMA : CHAT_SCHEMA, onText);
     let reply;
     try { reply = JSON.parse(raw); } catch { continue; }
+    // The reader gets the headline, the answer and the follow-up as one answer, checked together.
+    // A question about sin never gets a follow-up: it would assume the person is struggling with it.
+    if (reply && SIN_QUESTION.test(asked.at(-1) ?? '')) reply.followUp = '';
+    // A name shared by several people gets no one-line answer: it blended two Marys into one.
+    if (reply && SHARED_NAME.test(asked.at(-1) ?? '')) reply.headline = '';
+    if (reply && typeof reply.answer === 'string') reply.answer = parts(reply);
     if (reply?.covered === false) {
       // It named passages for this question itself, so "nothing to say" is usually the model being timid.
-      if (attempt > 0 || !ideas.length) break;
+      // A follow-up ("just the title") has the last answer to lean on, so it too gets one more try.
+      if (attempt > 0 || (!ideas.length && messages.length < 2)) break;
       problem = 'The passages do bear on this question. Answer from them.';
       continue;
     }
