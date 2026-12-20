@@ -751,3 +751,19 @@ test('the way back to God, the Holy Spirit and the shepherds are given with ever
   assert.match(sent, /Always given[\s\S]*John 3:3 Unless a man is born again[\s\S]*John 14:26/);
   assert.deepEqual(reply.verses.map((v) => v.ref), ['I John 1:9', 'John 3:3']);
 });
+
+test('a reply that leaks its own verses field is cleaned', async () => {
+  const r = await ask(model(yes('Stay close to him [John 15:4]. {verses: [John 15:4]}')));
+  assert.equal(r.answer, 'Stay close to him [John 15:4].');
+});
+
+test('a question with an old KJV word is told its meaning and given its verse', async () => {
+  const seen: { s: string; u: string }[] = [];
+  const complete: Complete = async (s, u, schema: any) => {
+    if (schema.properties.refs) return '{"refs":[]}';
+    seen.push({ s, u });
+    return JSON.stringify(yes('Stay close [John 15:4].'));
+  };
+  await chat([{ role: 'user', content: 'what does charity mean' }], { library, complete });
+  assert.match(seen[0].s, /"charity" in the KJV means "love"/);
+});
