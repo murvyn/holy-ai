@@ -59,3 +59,13 @@ test('filler (applause, greetings, music breaks) is left out of the index', asyn
   const library = await loadSermonLibrary({ dir, embed });
   assert.deepEqual((await library.search('afraid', 5)).map((e) => e.chapter), ['Dag Heward-Mills, 3:20']);
 });
+
+// The embedding server has one processor: a big batch outlasts the request and blocks every search behind it.
+test('a sermon is indexed one piece at a time, so searches can get in between', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'holy-library-'));
+  writeFileSync(join(dir, 'long1234567.json'), JSON.stringify(sermon('long1234567', 'Be Strong', [[0, 'Fear not.'], [200, 'Love your wife.'], [400, 'Amen.']])));
+  const sizes: number[] = [];
+  const library = await loadSermonLibrary({ dir, minWords: 0, embed: (texts) => { sizes.push(texts.length); return embed(texts); } });
+  assert.deepEqual(sizes, [1, 1, 1]);
+  assert.equal((await library.search('afraid', 1))[0].text, 'Fear not.');
+});
