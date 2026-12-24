@@ -197,9 +197,9 @@ export async function loadSermonLibrary(opts: { dir: string; embed: Embed; minSc
     }
     if (!flat) {
       const vectors: Float32Array[] = [];
-      for (let i = 0; i < chunks.length; i += 64) {
-        vectors.push(...(await embed(chunks.slice(i, i + 64).map((c) => `search_document: ${c.text}`))).map(shrink));
-      }
+      // One piece a request: the embedding server has one processor, and a batch of 64 outlasted the
+      // request, was thrown away and tried again for ever, with every search waiting behind it.
+      for (const c of chunks) vectors.push(shrink((await embed([`search_document: ${c.text}`]))[0]));
       flat = new Float32Array(chunks.length * DIMS);
       vectors.forEach((x, i) => flat!.set(x, i * DIMS));
       writeFileSync(kept, flat);
