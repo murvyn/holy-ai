@@ -1,7 +1,7 @@
 #!/bin/sh
 # The sermon library job as a background agent on this Mac (launchd):
 #   sh scripts/sermons-agent.sh start | stop | status | log
-# It starts at login and again after a crash; it pauses while the Mac sleeps or is offline,
+# It starts at login and again after a crash; it pauses while the Mac sleeps, is offline or is on battery,
 # and stops by itself when every sermon is done (or a paid run's budget is spent).
 # A second agent sends new sermons to the server every hour (scripts/sync-sermons.sh).
 
